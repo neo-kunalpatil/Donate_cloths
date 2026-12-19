@@ -170,7 +170,7 @@ certificatesRouter.post(
         certificateId,
         donorId: donation.donorId,
         donationId: donation.donationId,
-        donorName: (donation.donorName || 'Valued Donor').trim().slice(0, 100),
+        donorName: (donation.donorName.trim() ? donation.donorName : 'Valued Donor').slice(0, 100),
         itemType: donation.itemType,
         donationCategory: formatDonationCategory(donation.itemType, donation.collectedQuantity),
         actualQuantity: donation.collectedQuantity,

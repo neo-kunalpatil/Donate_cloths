@@ -20,8 +20,9 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Authenticated donor certificate APIs
+  // Authenticated donor certificate APIs (versioned primary route + unversioned alias)
   app.use('/api/v1/certificates', certificatesRouter);
+  app.use('/api/certificates', certificatesRouter);
 
   // Unknown API routes return JSON 404 (never fall through to SPA HTML)
   app.use('/api', (_req, res) => {

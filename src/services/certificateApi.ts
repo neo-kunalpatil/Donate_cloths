@@ -24,13 +24,19 @@ export interface CertificateApiItem {
   createdAt: string | null;
 }
 
-const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(
-  /\/+$/,
-  ''
-);
+function normalizeApiBase(raw?: string): string {
+  const trimmed = (raw || '').trim().replace(/\/+$/, '');
+  if (!trimmed || trimmed === '/api') return '';
+  if (trimmed.endsWith('/api')) return trimmed.slice(0, -4);
+  return trimmed;
+}
+
+const API_BASE = normalizeApiBase(import.meta.env.VITE_API_BASE_URL as string | undefined);
 
 function apiUrl(route: string): string {
-  return `${API_BASE}${route}`;
+  const normalizedRoute = route.startsWith('/') ? route : `/${route}`;
+  const full = `${API_BASE}${normalizedRoute}`;
+  return full.replace(/\/api\/api(?=\/|$)/, '/api');
 }
 
 async function getBearerHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
