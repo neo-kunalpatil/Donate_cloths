@@ -1,0 +1,17 @@
+node_modules
+dist
+server.js
+coverage
+build
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+deploy
+DEPLOY_AWS_EC2.md
+ecosystem.config.cjs
+Dockerfile
+.dockerignore
