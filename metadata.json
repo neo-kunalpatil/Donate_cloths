@@ -1,0 +1,6 @@
+{
+  "name": "Blanket Run",
+  "description": "Share Warmth. Deliver Hope. A centralized winter blanket and jacket donation, inventory tracking, volunteer dispatch, and shelter distribution platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

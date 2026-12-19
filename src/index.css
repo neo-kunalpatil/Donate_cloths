@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: #0F172A;
+    background-color: #F4F7FC;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Soft airy background waves mirroring the Blanket Run reference dashboard */
+.hero-backdrop {
+  background:
+    radial-gradient(60% 100% at 92% 18%, rgba(191, 219, 254, 0.55) 0%, rgba(224, 236, 255, 0.25) 45%, rgba(255, 255, 255, 0) 75%),
+    radial-gradient(40% 80% at 75% 85%, rgba(219, 234, 254, 0.4) 0%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(180deg, #F8FAFF 0%, #FFFFFF 100%);
+}
+
+.donor-banner-bg {
+  background: linear-gradient(110deg, #E1EAFF 0%, #D4E2FF 55%, #C7D9FC 100%);
+}
+
+.brand-warmth-card {
+  background:
+    radial-gradient(85% 95% at 85% 15%, rgba(199, 210, 254, 0.55) 0%, rgba(238, 242, 255, 0.65) 55%, rgba(255, 255, 255, 0.96) 100%);
+}

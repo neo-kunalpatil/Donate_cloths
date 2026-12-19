@@ -1,0 +1,2652 @@
+# ROLE
+
+Act as a senior full-stack software engineer, UI/UX designer, backend architect, database engineer and QA engineer.
+
+Your task is to build a complete, functional, attractive and production-style web application called **Blanket Run**.
+
+Build the actual working application, not just a prototype, static frontend, architecture plan or collection of disconnected pages.
+
+Keep the implementation beginner-friendly, modular, maintainable and easy to understand.
+
+# 1. PROJECT OVERVIEW
+
+**Project Name:** Blanket Run
+
+**Tagline:** Share Warmth. Deliver Hope.
+
+Blanket Run is a centralized donation collection, inventory management and distribution platform that helps NGOs collect blankets and jackets from donors and distribute them to shelters through volunteers.
+
+The application should solve the following problems:
+
+- Unorganized blanket and jacket donations.
+- Lack of centralized inventory management.
+- Difficulty tracking available stock.
+- Difficulty understanding shelter requirements.
+- Poor coordination between donors, volunteers and NGOs.
+- Duplicate pickup and delivery assignments.
+- Lack of donation and distribution transparency.
+- Unequal distribution of available resources.
+
+The application must connect the complete workflow:
+
+Donor → Donation Submission → NGO Approval → Volunteer Pickup → Inventory Update → Shelter Request → NGO Approval → Volunteer Delivery → Shelter Confirmation → Inventory Update.
+
+# 2. PRIMARY DEVELOPMENT OBJECTIVES
+
+- Build a fully functional frontend and backend.
+- Connect every frontend action to a real backend API.
+- Use a persistent database.
+- Implement secure and simple authentication.
+- Implement role-based access control.
+- Build only two reusable dashboard layouts.
+- Automatically update inventory based on actual transactions.
+- Prevent duplicate pickups, deliveries and stock allocation.
+- Display accurate, up-to-date information across all dashboards.
+- Handle loading, success, error and empty states.
+- Make the complete application usable without external API keys.
+- Keep the project simple enough to complete within a limited hackathon development timeline.
+
+Do not introduce unnecessary complexity.
+
+# 3. TECHNOLOGY STACK
+
+## Frontend
+
+- React with Vite
+- TypeScript
+- Tailwind CSS
+- React Router
+- Axios
+- TanStack Query for API data fetching and cache invalidation
+- Lucide React icons
+- React Hook Form for forms
+- Zod for frontend validation
+- Lightweight toast notification library
+
+Use reusable React components.
+
+## Backend
+
+- Python
+- FastAPI
+- SQLAlchemy 2.x
+- Pydantic
+- Alembic for database migrations
+- JWT authentication
+- PyJWT
+- Argon2 password hashing using pwdlib
+- Uvicorn
+
+## Database
+
+- PostgreSQL
+
+Use local PostgreSQL or a compatible hosted PostgreSQL database.
+
+Do not require Supabase authentication or any third-party authentication provider.
+
+## Development tools
+
+- Git
+- GitHub
+- Swagger UI
+- Pytest
+- npm
+- Python virtual environment
+
+Use stable, mutually compatible dependency versions and pin them in dependency files.
+
+# 4. PROJECT SCOPE RESTRICTIONS
+
+Do not implement:
+
+- Microservices
+- Kubernetes
+- Kafka
+- Redis
+- Online payments
+- AI chatbots
+- LLM integrations
+- Machine learning models
+- Google Maps integration
+- Live GPS tracking
+- SMS integrations
+- Email API integrations
+- Complex route optimization
+- Separate mobile applications
+- Unnecessary charts
+- Social media functionality
+
+The entire core application must work without any paid third-party API.
+
+# 5. USER ROLES
+
+The application must support four roles.
+
+## Role 1: NGO Admin
+
+The NGO Admin manages the complete system.
+
+Permissions:
+
+- View all donations.
+- Approve or reject donations.
+- View registered volunteers.
+- Assign pickup tasks.
+- View inventory.
+- View all shelter requests.
+- Approve, partially approve or reject shelter requests.
+- Assign delivery tasks.
+- Monitor pickup and delivery progress.
+- Reassign or cancel eligible tasks.
+- View completed distributions.
+- View platform statistics.
+- View activity history.
+
+Admin registration must not be publicly available.
+
+Create the initial admin through a development seed script.
+
+## Role 2: Donor
+
+Permissions:
+
+- Register and log in.
+- Submit blanket or jacket donations.
+- Provide quantity and condition.
+- Provide pickup address and contact details.
+- View personal donation history.
+- Track personal donation status.
+- Cancel eligible donations.
+- View relevant notifications.
+
+Donors must not access other donors' private information.
+
+## Role 3: Volunteer
+
+Permissions:
+
+- Register and log in.
+- View available pickup and delivery tasks.
+- Claim an available task.
+- View personally assigned tasks.
+- Accept an admin-assigned task.
+- Start a pickup or delivery.
+- Confirm actual collected quantities.
+- Confirm warehouse handover.
+- Mark deliveries as delivered.
+- Report failed pickups or deliveries.
+- View personal task history.
+
+Volunteers must not approve donations, approve shelter requests or directly modify inventory.
+
+## Role 4: Shelter
+
+Permissions:
+
+- Register and log in.
+- Provide shelter name and address.
+- Submit blanket or jacket requirements.
+- Specify requested quantity.
+- Specify urgency.
+- View personal shelter requests.
+- Track approval and delivery status.
+- Confirm actual received quantities.
+- View distribution history.
+
+Shelters must not access other shelters' private requests or modify inventory.
+
+# 6. DASHBOARD ARCHITECTURE
+
+Build exactly two main dashboard layouts.
+
+## Dashboard 1: NGO Admin Dashboard
+
+Route: `/admin/dashboard`
+
+This dashboard is exclusively for NGO Admin users.
+
+Sidebar navigation:
+
+- Overview
+- Donations
+- Inventory
+- Shelter Requests
+- Volunteer Tasks
+- Distributions
+
+Bottom sidebar:
+
+- Profile
+- Logout
+
+Do not create unnecessary navigation items.
+
+## Dashboard 2: Common User Dashboard
+
+Route: `/dashboard`
+
+This dashboard is shared by Donor, Volunteer and Shelter users.
+
+Use a common dashboard layout, header, sidebar, cards, tables and components.
+
+Dynamically render navigation and content according to the authenticated user's role.
+
+### Donor navigation
+
+- Overview
+- New Donation
+- My Donations
+
+### Volunteer navigation
+
+- Overview
+- Available Tasks
+- My Tasks
+- Task History
+
+### Shelter navigation
+
+- Overview
+- New Request
+- My Requests
+- Received Items
+
+All roles should have:
+
+- Profile
+- Notifications
+- Logout
+
+Do not create three completely separate dashboard designs.
+
+Create one reusable UserDashboardLayout and role-specific content components.
+
+# 7. UI/UX DESIGN REQUIREMENTS
+
+Use the attached Blanket Run dashboard reference image as the primary visual reference.
+
+Create a clean, modern, attractive NGO management SaaS interface.
+
+The UI should feel professional, warm, trustworthy and easy to navigate.
+
+## Color palette
+
+Use the following consistent color system:
+
+- Primary navy sidebar: `#0F172A`
+- Sidebar hover: `#1E293B`
+- Primary blue: `#2563EB`
+- Primary blue hover: `#1D4ED8`
+- Page background: `#F8FAFC`
+- Card background: `#FFFFFF`
+- Primary text: `#0F172A`
+- Secondary text: `#64748B`
+- Border color: `#E2E8F0`
+- Success green: `#16A34A`
+- Success background: `#DCFCE7`
+- Warning amber: `#D97706`
+- Warning background: `#FEF3C7`
+- Error red: `#DC2626`
+- Error background: `#FEE2E2`
+- Information blue: `#2563EB`
+- Information background: `#DBEAFE`
+- Neutral status background: `#F1F5F9`
+
+## Typography
+
+- Use Inter or a clean system sans-serif font.
+- Page headings: 24–28px.
+- Section headings: 18–20px.
+- Card titles: 14–16px.
+- Statistics: 28–32px.
+- Body text: 14px.
+- Supporting text: 12–13px.
+
+## Design rules
+
+- Dark navy sidebar.
+- Clean white header.
+- Light grey dashboard background.
+- White cards with subtle borders.
+- Consistent 12px card border radius.
+- Clear spacing and alignment.
+- Minimal shadows.
+- Simple Lucide icons.
+- Readable tables.
+- Clear primary action buttons.
+- Status badges with meaningful colors.
+- Responsive layouts.
+- Collapsible sidebar on smaller screens.
+- Accessible form labels and keyboard navigation.
+- Consistent hover and focus states.
+
+Avoid:
+
+- Excessive gradients.
+- Glassmorphism.
+- Heavy animations.
+- Huge hero sections inside dashboards.
+- Unnecessary illustrations.
+- Too many cards.
+- Decorative charts without useful data.
+- Excessive text.
+- Unnecessary popups.
+- Random color combinations.
+
+# 8. PUBLIC PAGES
+
+Build only the following essential public pages.
+
+## Landing Page
+
+Route: `/`
+
+Include:
+
+- Blanket Run logo and name.
+- Simple navigation.
+- Headline: Share Warmth. Deliver Hope.
+- Short explanation of the platform.
+- Get Started button.
+- Login button.
+- Simple How It Works section.
+- Three role cards: Donor, Volunteer and Shelter.
+- Real platform impact statistics if available.
+- Minimal footer.
+
+Do not invent real impact statistics. Use actual database values or clearly labeled demo data.
+
+## Login Page
+
+Route: `/login`
+
+Fields:
+
+- Email address
+- Password
+- Show/hide password
+- Login button
+
+Include:
+
+- Register link.
+- Demo account section in development mode.
+- Clear invalid credentials message.
+- Loading state during login.
+
+## Registration Page
+
+Route: `/register`
+
+Fields:
+
+- Full name
+- Email
+- Phone number
+- Password
+- Confirm password
+- Role selection
+
+Available public roles:
+
+- Donor
+- Volunteer
+- Shelter
+
+If Shelter is selected, dynamically show:
+
+- Shelter name
+- Shelter address
+
+Admin must never appear in public registration role options.
+
+# 9. AUTHENTICATION AND AUTHORIZATION
+
+Implement a simple JWT-based authentication system.
+
+## Registration workflow
+
+1. User submits registration form.
+2. Frontend validates required fields.
+3. Backend validates all fields again.
+4. Backend checks whether email already exists.
+5. Backend validates requested role.
+6. Password is securely hashed.
+7. User is saved in PostgreSQL.
+8. Shelter profile is created if applicable.
+9. Return registration success.
+10. Redirect to login page.
+
+## Login workflow
+
+1. User enters email and password.
+2. Frontend sends POST request to `/api/v1/auth/login`.
+3. Backend verifies credentials.
+4. Backend generates signed JWT access token.
+5. Frontend receives authenticated user information.
+6. Frontend fetches `/api/v1/auth/me`.
+7. Redirect based on the verified role.
+
+Admin → `/admin/dashboard`
+
+Donor, Volunteer or Shelter → `/dashboard`
+
+## JWT requirements
+
+- Use HS256 with a strong environment-provided secret.
+- Include user ID as subject.
+- Include issued-at and expiration claims.
+- Use configurable access token expiration.
+- Default expiration: 60 minutes.
+- Validate token signature and expiration.
+- Load the current user from the database.
+- Check whether the user is active.
+- Enforce the current database role.
+- Never trust role information supplied by the frontend.
+
+For simplicity, keep the access token in frontend memory and send it through the Authorization Bearer header.
+
+If the browser is refreshed, require login again unless secure session persistence is implemented.
+
+Do not store plaintext passwords or JWT secrets in frontend code.
+
+## Logout
+
+- Clear frontend authentication state.
+- Clear cached private data.
+- Redirect to login.
+- Do not claim server-side token revocation unless implemented.
+
+## RBAC
+
+Implement reusable FastAPI dependencies:
+
+- `get_current_user`
+- `require_admin`
+- `require_donor`
+- `require_volunteer`
+- `require_shelter`
+- `require_roles`
+
+Implement frontend route guards:
+
+- ProtectedRoute
+- AdminRoute
+- RoleRoute
+
+Unauthorized users must receive HTTP 403.
+
+Unauthenticated users must receive HTTP 401.
+
+Frontend route guards are not a substitute for backend authorization.
+
+Every resource-specific endpoint must also validate resource ownership.
+
+# 10. DEMO USER ACCOUNTS
+
+Create development seed accounts.
+
+## NGO Admin
+
+Email: `admin@blanketrun.demo`
+
+Password: `Admin@123`
+
+Role: `ngo_admin`
+
+## Donor
+
+Email: `donor@blanketrun.demo`
+
+Password: `Donor@123`
+
+Role: `donor`
+
+## Volunteer
+
+Email: `volunteer@blanketrun.demo`
+
+Password: `Volunteer@123`
+
+Role: `volunteer`
+
+## Shelter
+
+Email: `shelter@blanketrun.demo`
+
+Password: `Shelter@123`
+
+Role: `shelter`
+
+Create a second volunteer account for testing concurrent task claims.
+
+Email: `volunteer2@blanketrun.demo`
+
+Password: `Volunteer@123`
+
+Seed accounts must:
+
+- Be created using hashed passwords.
+- Work with actual authentication APIs.
+- Be stored in the database.
+- Never bypass authentication.
+- Be enabled only in development/demo mode.
+- Be created through an idempotent seed script.
+- Never be automatically created in production.
+
+Add demo account buttons on the login page that fill credentials automatically when demo mode is enabled.
+
+# 11. ADMIN DASHBOARD FEATURES
+
+## Overview
+
+Display four primary statistic cards:
+
+1. Available Blankets
+2. Available Jackets
+3. Pending Shelter Requests
+4. Completed Deliveries
+
+Below the cards display:
+
+- Recent Donations table.
+- Pending Shelter Requests table.
+- Active Volunteer Tasks.
+- Recent Activity section.
+
+Quick actions:
+
+- View Donations
+- Manage Requests
+- Assign Volunteer
+
+All statistics must come from backend API responses.
+
+## Donation Management
+
+Display a table containing:
+
+- Donation ID
+- Donor name
+- Item type
+- Quantity
+- Condition
+- Pickup address
+- Submission date
+- Status
+- Actions
+
+Available actions depend on donation status:
+
+- View details
+- Approve
+- Reject
+- Assign volunteer
+- View pickup progress
+
+Provide search, status filter and pagination.
+
+## Inventory Management
+
+Display separate inventory cards for blankets and jackets.
+
+Each card should show:
+
+- Physical warehouse stock
+- Reserved quantity
+- Available quantity
+- In-transit quantity
+- Total distributed quantity
+
+Display inventory transaction history.
+
+Inventory should update through confirmed donation and distribution workflows.
+
+Do not provide an unrestricted edit-stock button.
+
+## Shelter Request Management
+
+Display:
+
+- Request ID
+- Shelter name
+- Item type
+- Requested quantity
+- Approved quantity
+- Urgency
+- Available stock
+- Status
+- Request date
+- Actions
+
+Available actions:
+
+- View details
+- Approve full quantity
+- Approve partial quantity
+- Reject with reason
+- Assign delivery volunteer
+- Cancel eligible allocation
+
+## Volunteer Task Management
+
+Display:
+
+- Task ID
+- Task type
+- Volunteer
+- Pickup location
+- Destination
+- Item quantity
+- Task status
+- Created date
+- Actions
+
+Admin can:
+
+- Assign an available volunteer.
+- Publish an unassigned task for volunteers to claim.
+- Reassign eligible tasks.
+- Cancel eligible tasks.
+- View task progress.
+
+## Distribution Management
+
+Display:
+
+- Distribution ID
+- Shelter
+- Item type
+- Dispatched quantity
+- Received quantity
+- Volunteer
+- Delivery date
+- Confirmation status
+
+Provide filters and distribution history.
+
+# 12. DONOR DASHBOARD
+
+Display three primary cards:
+
+- Total Donations
+- Pending Donations
+- Completed Donations
+
+Primary action: Donate Items.
+
+## New Donation Form
+
+Fields:
+
+- Item type: Blanket or Jacket
+- Quantity
+- Condition: New or Good
+- Pickup address
+- Contact phone
+- Preferred pickup date, optional
+- Additional notes, optional
+
+Validation:
+
+- Item type is required.
+- Quantity must be a positive integer.
+- Condition is required.
+- Address is required.
+- Contact phone is required.
+- Preferred pickup date cannot be in the past.
+- Notes must have a reasonable maximum length.
+
+After submission:
+
+- Create donation in database.
+- Set status to PENDING.
+- Show success toast.
+- Redirect to My Donations.
+- Update donor statistics.
+- Notify admin.
+- Do not update inventory yet.
+
+## My Donations
+
+Display personal donation history.
+
+Include:
+
+- Item type
+- Quantity
+- Submission date
+- Pickup status
+- Donation status
+- Assigned volunteer name when appropriate
+- View details
+- Cancel button when eligible
+
+Display a status timeline:
+
+Submitted → Approved → Pickup Assigned → Picked Up → Warehouse Received.
+
+# 13. VOLUNTEER DASHBOARD
+
+Display three cards:
+
+- Available Tasks
+- My Active Tasks
+- Completed Tasks
+
+## Available Tasks
+
+Display approved and unassigned pickup or delivery tasks.
+
+Each task card includes:
+
+- Task type
+- Item type
+- Quantity
+- General pickup area
+- General destination area
+- Task creation date
+- Claim Task button
+
+Do not expose private contact details or exact donor addresses to unassigned volunteers.
+
+Reveal necessary pickup and contact information only after successful assignment.
+
+## My Tasks
+
+Display tasks assigned to the logged-in volunteer.
+
+Pickup task actions:
+
+- Accept Task
+- Start Pickup
+- Confirm Pickup
+- Confirm Warehouse Handover
+
+Delivery task actions:
+
+- Accept Task
+- Start Delivery
+- Mark Delivered
+
+Other actions:
+
+- Report Issue
+- View Details
+
+Show only actions valid for the current task status.
+
+## Task History
+
+Display:
+
+- Completed tasks
+- Cancelled tasks
+- Failed tasks
+- Actual quantities handled
+- Completion date
+
+# 14. SHELTER DASHBOARD
+
+Display three cards:
+
+- Total Requests
+- Pending Requests
+- Received Items
+
+Primary action: Request Items.
+
+## New Request Form
+
+Fields:
+
+- Shelter name, populated from profile
+- Item type: Blanket or Jacket
+- Required quantity
+- Urgency: Normal, High or Critical
+- Delivery address
+- Reason or additional notes
+
+After submission:
+
+- Create request.
+- Set status to PENDING.
+- Notify admin.
+- Update shelter dashboard.
+- Do not reserve or deduct inventory.
+
+## My Requests
+
+Display:
+
+- Requested quantity
+- Approved quantity
+- Delivered quantity
+- Urgency
+- Current status
+- Request date
+- View details
+- Cancel button when eligible
+
+## Received Items
+
+Display delivered distributions waiting for confirmation.
+
+Shelter must be able to:
+
+- Confirm actual received quantity.
+- Report a quantity mismatch.
+- Add confirmation notes.
+
+Do not allow shelter users to confirm deliveries that have not been marked delivered by the assigned volunteer.
+
+# 15. COMPLETE DONATION WORKFLOW
+
+Implement the following connected workflow.
+
+## Stage 1: Donation submitted
+
+Trigger: Donor clicks Submit Donation.
+
+Backend actions:
+
+- Validate user role.
+- Validate donation data.
+- Create donation.
+- Set donation status to PENDING.
+- Create activity record.
+- Create admin notification.
+
+Inventory impact: None.
+
+## Stage 2: Admin approves donation
+
+Trigger: Admin clicks Approve.
+
+Backend actions:
+
+- Verify donation is PENDING.
+- Change status to APPROVED.
+- Create one pickup task.
+- Set task status to AVAILABLE.
+- Notify donor.
+
+Inventory impact: None.
+
+If admin rejects:
+
+- Require rejection reason.
+- Set donation status to REJECTED.
+- Notify donor.
+- Do not create pickup task.
+
+## Stage 3: Volunteer assignment
+
+Trigger: Admin assigns volunteer or volunteer claims available task.
+
+Backend actions:
+
+- Verify task is available.
+- Verify volunteer is active.
+- Assign volunteer atomically.
+- Change task status to ASSIGNED.
+- Change donation status to PICKUP_ASSIGNED.
+- Notify relevant users.
+
+Prevent multiple volunteers from claiming the same task.
+
+Inventory impact: None.
+
+## Stage 4: Volunteer accepts and starts pickup
+
+Trigger: Volunteer accepts task and clicks Start Pickup.
+
+Backend actions:
+
+- Verify task ownership.
+- Verify valid status transition.
+- Update task to IN_PROGRESS.
+- Update activity history.
+
+Inventory impact: None.
+
+## Stage 5: Volunteer confirms pickup
+
+Trigger: Volunteer enters actual collected quantity.
+
+Backend actions:
+
+- Validate collected quantity.
+- Save actual collected quantity.
+- Set donation status to PICKED_UP.
+- Set task status to PICKED_UP.
+- Notify admin and donor.
+
+Inventory impact: None until warehouse handover.
+
+This prevents blankets still being transported from appearing as available warehouse stock.
+
+## Stage 6: Warehouse handover
+
+Trigger: Assigned volunteer confirms warehouse handover.
+
+Backend actions:
+
+- Verify pickup was completed.
+- Verify task has not already been finalized.
+- Update donation status to COLLECTED.
+- Update pickup task status to COMPLETED.
+- Increase physical warehouse stock by actual accepted quantity.
+- Create inventory transaction.
+- Notify admin and donor.
+
+Inventory update must happen exactly once.
+
+# 16. COMPLETE SHELTER REQUEST WORKFLOW
+
+## Stage 1: Shelter submits request
+
+Trigger: Shelter clicks Submit Request.
+
+Backend actions:
+
+- Validate shelter role.
+- Validate requested quantity.
+- Create request.
+- Set status to PENDING.
+- Notify admin.
+
+Inventory impact: None.
+
+## Stage 2: Admin reviews request
+
+Display requested quantity and currently available stock.
+
+Example:
+
+Requested quantity: 100 blankets.
+
+Available quantity: 60 blankets.
+
+Admin can:
+
+- Approve 60 or fewer blankets.
+- Keep request pending.
+- Reject request with reason.
+
+Do not automatically approve quantities exceeding available stock.
+
+## Stage 3: Admin approves request
+
+Backend actions:
+
+- Validate request status.
+- Lock relevant inventory record.
+- Validate approved quantity.
+- Reserve approved stock.
+- Save approved quantity.
+- Set status to APPROVED or PARTIALLY_APPROVED.
+- Create one delivery task.
+- Create one distribution record.
+- Notify shelter.
+
+Physical stock remains unchanged.
+
+Reserved quantity increases.
+
+Available quantity decreases.
+
+For the MVP, partial approval is a final allocation for that request. The shelter can create a new request for its remaining requirement.
+
+Do not implement complex multi-shipment fulfillment.
+
+## Stage 4: Volunteer assignment
+
+Admin assigns a volunteer or a volunteer claims the available delivery task.
+
+Backend actions:
+
+- Verify delivery task availability.
+- Assign volunteer atomically.
+- Update task status to ASSIGNED.
+- Update request status to DELIVERY_ASSIGNED.
+- Notify shelter and volunteer.
+
+## Stage 5: Delivery dispatch
+
+Trigger: Volunteer clicks Start Delivery.
+
+Backend actions:
+
+- Verify volunteer ownership.
+- Verify stock reservation exists.
+- Move allocated quantity from warehouse stock to in-transit stock.
+- Reduce reserved quantity.
+- Set task status to IN_PROGRESS.
+- Set request status to IN_TRANSIT.
+- Create inventory transaction.
+
+Perform these operations in a single database transaction.
+
+## Stage 6: Volunteer marks delivered
+
+Trigger: Volunteer clicks Mark Delivered.
+
+Backend actions:
+
+- Verify delivery is in progress.
+- Record delivery timestamp.
+- Set task status to DELIVERED.
+- Set request status to AWAITING_CONFIRMATION.
+- Set distribution status to AWAITING_CONFIRMATION.
+- Notify shelter.
+
+Do not mark the distribution as completed yet.
+
+## Stage 7: Shelter confirms receipt
+
+Trigger: Shelter enters actual received quantity and clicks Confirm Receipt.
+
+Backend actions:
+
+- Verify shelter owns the request.
+- Verify volunteer marked delivery as delivered.
+- Validate received quantity.
+- Reduce in-transit stock by confirmed received quantity.
+- Increase distributed quantity.
+- Update distribution record.
+- Create inventory transaction.
+
+If the full dispatched quantity is received:
+
+- Set request status to COMPLETED.
+- Set distribution status to COMPLETED.
+- Set delivery task status to COMPLETED.
+- Notify admin and volunteer.
+
+If received quantity is less than dispatched quantity:
+
+- Record confirmed received quantity.
+- Set request and distribution status to DISCREPANCY.
+- Keep unaccounted quantity in transit.
+- Notify admin.
+- Allow admin to resolve the discrepancy.
+
+Never silently add missing items back into warehouse inventory.
+
+# 17. INVENTORY BUSINESS LOGIC
+
+This is the most important backend module.
+
+Track the following quantities for each item type:
+
+- Warehouse stock
+- Reserved stock
+- In-transit stock
+- Distributed stock
+- Lost or damaged stock
+
+Calculate:
+
+Available stock = Warehouse stock − Reserved stock.
+
+Rules:
+
+- All quantities must be non-negative.
+- Reserved stock must never exceed warehouse stock.
+- Available stock must never become negative.
+- Only warehouse-confirmed donations increase warehouse stock.
+- Request approval reserves stock.
+- Dispatch moves stock from warehouse to in-transit.
+- Shelter confirmation moves stock from in-transit to distributed.
+- Cancelled allocations release reservations only if items have not been dispatched.
+- Returned items increase warehouse stock only after actual return confirmation.
+- Missing items require admin discrepancy resolution.
+
+## Example inventory lifecycle
+
+Initial inventory:
+
+Warehouse stock = 100.
+
+Reserved stock = 0.
+
+Available stock = 100.
+
+In-transit stock = 0.
+
+Distributed stock = 0.
+
+Shelter request for 40 blankets approved:
+
+Warehouse stock = 100.
+
+Reserved stock = 40.
+
+Available stock = 60.
+
+In-transit stock = 0.
+
+Volunteer starts delivery:
+
+Warehouse stock = 60.
+
+Reserved stock = 0.
+
+Available stock = 60.
+
+In-transit stock = 40.
+
+Shelter confirms receipt of 40:
+
+Warehouse stock = 60.
+
+Reserved stock = 0.
+
+Available stock = 60.
+
+In-transit stock = 0.
+
+Distributed stock = 40.
+
+Use database transactions and row-level locking for all inventory-sensitive operations.
+
+# 18. DATABASE SCHEMA
+
+Use SQLAlchemy models, foreign keys, indexes, database constraints and Alembic migrations.
+
+Create the following tables.
+
+## users
+
+- id
+- full_name
+- email, unique
+- phone
+- password_hash
+- role
+- is_active
+- created_at
+- updated_at
+
+## shelters
+
+- id
+- user_id, unique foreign key
+- shelter_name
+- address
+- created_at
+- updated_at
+
+## donations
+
+- id
+- donor_id
+- item_type
+- submitted_quantity
+- collected_quantity
+- condition
+- pickup_address
+- contact_phone
+- preferred_pickup_date
+- notes
+- status
+- rejection_reason
+- created_at
+- updated_at
+- collected_at
+
+## inventory
+
+- id
+- item_type, unique
+- warehouse_quantity
+- reserved_quantity
+- in_transit_quantity
+- distributed_quantity
+- lost_quantity
+- updated_at
+
+Available quantity should be calculated, not independently edited.
+
+Create initial inventory rows for BLANKET and JACKET.
+
+## shelter_requests
+
+- id
+- shelter_id
+- item_type
+- requested_quantity
+- approved_quantity
+- received_quantity
+- urgency
+- delivery_address
+- notes
+- status
+- rejection_reason
+- created_at
+- updated_at
+
+## volunteer_tasks
+
+- id
+- task_type: PICKUP or DELIVERY
+- volunteer_id, nullable
+- donation_id, nullable
+- shelter_request_id, nullable
+- item_type
+- assigned_quantity
+- actual_quantity
+- pickup_address
+- destination_address
+- status
+- issue_reason
+- assigned_at
+- started_at
+- completed_at
+- created_at
+- updated_at
+
+A pickup task must reference a donation.
+
+A delivery task must reference a shelter request.
+
+Prevent duplicate active tasks for the same donation or request.
+
+## distributions
+
+- id
+- shelter_request_id, unique
+- volunteer_task_id
+- shelter_id
+- item_type
+- allocated_quantity
+- dispatched_quantity
+- received_quantity
+- returned_quantity
+- lost_quantity
+- status
+- delivery_notes
+- confirmation_notes
+- dispatched_at
+- delivered_at
+- confirmed_at
+- created_at
+- updated_at
+
+## inventory_transactions
+
+- id
+- inventory_id
+- transaction_type
+- warehouse_delta
+- reserved_delta
+- in_transit_delta
+- distributed_delta
+- lost_delta
+- reference_type
+- reference_id
+- operation_key, unique
+- performed_by
+- created_at
+
+Transaction types:
+
+- DONATION_RECEIVED
+- STOCK_RESERVED
+- RESERVATION_RELEASED
+- DELIVERY_DISPATCHED
+- DELIVERY_CONFIRMED
+- STOCK_RETURNED
+- STOCK_LOST
+
+Use a unique operation key to prevent duplicate inventory changes.
+
+## notifications
+
+- id
+- user_id
+- title
+- message
+- notification_type
+- reference_id
+- is_read
+- created_at
+
+## activity_logs
+
+- id
+- user_id
+- action
+- entity_type
+- entity_id
+- description
+- created_at
+
+Use timezone-aware timestamps stored in UTC.
+
+# 19. STATUS MANAGEMENT
+
+Use Python enums and matching frontend TypeScript types.
+
+## Donation statuses
+
+- PENDING
+- APPROVED
+- REJECTED
+- PICKUP_ASSIGNED
+- PICKED_UP
+- COLLECTED
+- CANCELLED
+
+## Task statuses
+
+- AVAILABLE
+- ASSIGNED
+- ACCEPTED
+- IN_PROGRESS
+- PICKED_UP
+- DELIVERED
+- COMPLETED
+- FAILED
+- CANCELLED
+
+## Shelter request statuses
+
+- PENDING
+- APPROVED
+- PARTIALLY_APPROVED
+- REJECTED
+- DELIVERY_ASSIGNED
+- IN_TRANSIT
+- AWAITING_CONFIRMATION
+- DISCREPANCY
+- COMPLETED
+- CANCELLED
+
+## Distribution statuses
+
+- ALLOCATED
+- IN_TRANSIT
+- AWAITING_CONFIRMATION
+- DISCREPANCY
+- COMPLETED
+- CANCELLED
+
+Implement explicit allowed state transitions.
+
+Do not allow users to submit arbitrary status values through a generic update endpoint.
+
+Use dedicated action endpoints.
+
+# 20. COMPLETE REST API REQUIREMENTS
+
+Base URL: `/api/v1`
+
+All protected endpoints must validate authentication, role permissions and resource ownership.
+
+## System APIs
+
+GET `/health`
+
+Purpose: Check backend and database health.
+
+## Authentication APIs
+
+POST `/auth/register`
+
+Create a new public user.
+
+POST `/auth/login`
+
+Validate credentials and return JWT access token.
+
+GET `/auth/me`
+
+Return authenticated user profile.
+
+PATCH `/auth/me`
+
+Update allowed profile fields.
+
+POST `/auth/change-password`
+
+Change password after verifying current password.
+
+## Donation APIs
+
+POST `/donations`
+
+Donor creates donation.
+
+GET `/donations/me`
+
+Donor retrieves personal donations.
+
+GET `/donations`
+
+Admin retrieves all donations with filters and pagination.
+
+GET `/donations/{id}`
+
+Retrieve authorized donation details.
+
+PATCH `/donations/{id}`
+
+Donor edits an eligible pending donation.
+
+POST `/donations/{id}/approve`
+
+Admin approves donation and creates pickup task.
+
+POST `/donations/{id}/reject`
+
+Admin rejects donation with reason.
+
+POST `/donations/{id}/cancel`
+
+Donor or admin cancels eligible donation.
+
+## Inventory APIs
+
+GET `/inventory`
+
+Admin retrieves current inventory.
+
+GET `/inventory/transactions`
+
+Admin retrieves inventory transaction history.
+
+GET `/inventory/summary`
+
+Admin retrieves inventory totals.
+
+Do not expose public inventory mutation APIs.
+
+## Shelter Request APIs
+
+POST `/requests`
+
+Shelter creates request.
+
+GET `/requests/me`
+
+Shelter retrieves personal requests.
+
+GET `/requests`
+
+Admin retrieves all requests.
+
+GET `/requests/{id}`
+
+Retrieve authorized request details.
+
+PATCH `/requests/{id}`
+
+Shelter edits an eligible pending request.
+
+POST `/requests/{id}/approve`
+
+Admin approves full or partial quantity and reserves stock.
+
+POST `/requests/{id}/reject`
+
+Admin rejects request.
+
+POST `/requests/{id}/cancel`
+
+Cancel eligible request and release reservation if applicable.
+
+## Volunteer APIs
+
+GET `/volunteers`
+
+Admin retrieves active volunteers.
+
+GET `/tasks/available`
+
+Volunteer retrieves available tasks.
+
+GET `/tasks/me`
+
+Volunteer retrieves assigned tasks.
+
+GET `/tasks`
+
+Admin retrieves all tasks.
+
+GET `/tasks/{id}`
+
+Retrieve authorized task details.
+
+POST `/tasks/{id}/claim`
+
+Volunteer claims available task.
+
+POST `/tasks/{id}/assign`
+
+Admin assigns task.
+
+POST `/tasks/{id}/accept`
+
+Assigned volunteer accepts task.
+
+POST `/tasks/{id}/start`
+
+Assigned volunteer starts task.
+
+For delivery tasks, this endpoint must also dispatch reserved inventory.
+
+POST `/tasks/{id}/confirm-pickup`
+
+Assigned volunteer confirms actual collected quantity.
+
+POST `/tasks/{id}/confirm-warehouse`
+
+Assigned volunteer confirms warehouse handover.
+
+POST `/tasks/{id}/mark-delivered`
+
+Assigned volunteer marks delivery as delivered.
+
+POST `/tasks/{id}/report-issue`
+
+Assigned volunteer reports task failure or issue.
+
+POST `/tasks/{id}/reassign`
+
+Admin reassigns eligible task.
+
+POST `/tasks/{id}/cancel`
+
+Admin cancels eligible task and handles related state.
+
+## Distribution APIs
+
+GET `/distributions`
+
+Admin retrieves all distributions.
+
+GET `/distributions/me`
+
+Shelter retrieves personal distributions.
+
+GET `/distributions/{id}`
+
+Retrieve authorized distribution details.
+
+POST `/distributions/{id}/confirm-receipt`
+
+Shelter confirms actual received quantity.
+
+POST `/distributions/{id}/resolve-discrepancy`
+
+Admin records confirmed returns or losses and resolves outstanding quantities.
+
+## Dashboard APIs
+
+GET `/dashboard/admin`
+
+Return admin statistics, recent donations, pending requests, active tasks and recent activity.
+
+GET `/dashboard/me`
+
+Return role-specific statistics for the authenticated user.
+
+## Notification APIs
+
+GET `/notifications`
+
+Return authenticated user's notifications.
+
+PATCH `/notifications/{id}/read`
+
+Mark personal notification as read.
+
+POST `/notifications/read-all`
+
+Mark all personal notifications as read.
+
+## Activity API
+
+GET `/activity`
+
+Admin retrieves recent platform activity.
+
+# 21. API RESPONSE AND ERROR HANDLING
+
+Use consistent API responses.
+
+Successful single-resource response:
+
+    {
+      "success": true,
+      "message": "Donation created successfully",
+      "data": {
+        "id": 1,
+        "status": "PENDING"
+      }
+    }
+
+Paginated response:
+
+    {
+      "success": true,
+      "data": [],
+      "pagination": {
+        "page": 1,
+        "page_size": 20,
+        "total": 0,
+        "total_pages": 0
+      }
+    }
+
+Error response:
+
+    {
+      "success": false,
+      "error": {
+        "code": "INSUFFICIENT_STOCK",
+        "message": "Only 20 blankets are available"
+      }
+    }
+
+Normalize FastAPI validation errors through exception handlers.
+
+Use appropriate HTTP status codes:
+
+- 200: Successful operation.
+- 201: Resource created.
+- 400: Invalid business operation.
+- 401: Authentication required or invalid credentials.
+- 403: Permission denied.
+- 404: Resource not found.
+- 409: Duplicate resource, concurrency conflict or invalid state transition.
+- 422: Validation error.
+- 500: Unexpected server error.
+
+Never expose database connection strings, secrets, internal stack traces or password hashes in API responses.
+
+# 22. FRONTEND AND BACKEND INTEGRATION
+
+Every button must perform its actual intended operation.
+
+Do not create decorative buttons that do nothing.
+
+Do not hardcode dashboard values.
+
+Do not use mock data as a replacement for API integration.
+
+Use one centralized Axios API client.
+
+Read API base URL from environment variables.
+
+Attach JWT access token to protected requests.
+
+On HTTP 401:
+
+- Clear invalid authentication state.
+- Redirect to login.
+- Display session-expired message.
+
+On HTTP 403:
+
+- Show permission-denied message.
+
+On HTTP 409:
+
+- Display meaningful conflict message.
+- Refetch affected data.
+
+On HTTP 500:
+
+- Show friendly error message.
+- Allow retry where appropriate.
+
+## Automatic UI updates
+
+Use TanStack Query for data fetching and mutation handling.
+
+After successful mutations, invalidate relevant cached queries.
+
+Examples:
+
+Donation submitted:
+
+- Refresh donor donations.
+- Refresh donor dashboard.
+- Refresh admin donations when next fetched.
+
+Donation approved:
+
+- Refresh donations.
+- Refresh available tasks.
+- Refresh admin dashboard.
+
+Volunteer claims task:
+
+- Refresh available tasks.
+- Refresh personal tasks.
+- Refresh related donation or request.
+
+Warehouse handover confirmed:
+
+- Refresh inventory.
+- Refresh inventory transactions.
+- Refresh donation status.
+- Refresh volunteer tasks.
+- Refresh admin statistics.
+
+Shelter request approved:
+
+- Refresh requests.
+- Refresh inventory.
+- Refresh delivery tasks.
+- Refresh dashboard statistics.
+
+Delivery dispatched:
+
+- Refresh inventory.
+- Refresh task status.
+- Refresh shelter request.
+- Refresh distribution status.
+
+Shelter confirms receipt:
+
+- Refresh distribution history.
+- Refresh inventory.
+- Refresh shelter dashboard.
+- Refresh admin dashboard.
+- Refresh volunteer task history.
+
+Use lightweight polling, approximately every 15–30 seconds, for active dashboard data and notifications.
+
+Refetch on window focus.
+
+Do not require WebSockets for the MVP.
+
+Do not claim instantaneous cross-user synchronization. Polling provides near-real-time updates.
+
+# 23. FRONTEND COMPONENTS
+
+Create reusable components:
+
+- AppLayout
+- AdminDashboardLayout
+- UserDashboardLayout
+- Sidebar
+- Header
+- StatCard
+- StatusBadge
+- DataTable
+- SearchInput
+- FilterDropdown
+- Pagination
+- ConfirmDialog
+- FormInput
+- SelectInput
+- EmptyState
+- LoadingSkeleton
+- ErrorState
+- NotificationDropdown
+- ActivityTimeline
+- DonationForm
+- RequestForm
+- TaskCard
+- InventoryCard
+- ProtectedRoute
+- RoleRoute
+
+All components must follow the same design system.
+
+# 24. IMPORTANT UI INTERACTION RULES
+
+- Disable submit buttons during API requests.
+- Display loading indicators.
+- Prevent accidental double submission.
+- Show success toast only after API success.
+- Show actual backend error messages when appropriate.
+- Use confirmation dialogs for rejection, cancellation and stock-sensitive actions.
+- Require a reason when rejecting or reporting an issue.
+- Show current available stock before approving a request.
+- Show actual quantities before confirming warehouse receipt.
+- Show dispatched quantity before confirming shelter receipt.
+- Hide actions that are not valid for the current state.
+- Provide helpful empty states.
+- Preserve form values when recoverable API errors occur.
+- Do not display private data to unauthorized users.
+- Refresh relevant data after successful mutations.
+
+# 25. COMPLETE EDGE-CASE HANDLING
+
+Implement and test all the following cases.
+
+## Authentication edge cases
+
+1. Duplicate email registration must fail.
+2. Invalid email format must fail.
+3. Empty password must fail.
+4. Weak password must fail.
+5. Password confirmation mismatch must fail.
+6. Public registration as admin must fail.
+7. Incorrect login credentials must fail.
+8. Expired JWT must return 401.
+9. Invalid JWT signature must return 401.
+10. Inactive user must not access protected APIs.
+11. Donor accessing admin API must receive 403.
+12. Volunteer accessing another volunteer's private task must fail.
+13. Shelter accessing another shelter's request must fail.
+14. Manipulating frontend role must not grant backend permissions.
+
+## Donation edge cases
+
+1. Zero quantity must fail.
+2. Negative quantity must fail.
+3. Decimal quantity must fail.
+4. Invalid item type must fail.
+5. Missing pickup address must fail.
+6. Invalid condition must fail.
+7. Duplicate form submission must not create accidental duplicate donations.
+8. Approving an already approved donation must not create another pickup task.
+9. Rejecting an already collected donation must fail.
+10. Editing a donation after approval must fail.
+11. Cancelling an eligible pending donation must succeed.
+12. Cancelling a donation after pickup must fail until the physical items are accounted for.
+13. Actual collected quantity lower than submitted quantity must be supported.
+14. Actual collected quantity greater than submitted quantity must require admin correction before acceptance.
+15. Zero collected quantity must be handled as a failed pickup.
+16. Repeated warehouse confirmation must not increase inventory twice.
+
+## Volunteer edge cases
+
+1. Two volunteers claim the same task simultaneously.
+2. Only one volunteer should succeed.
+3. Admin assigns a task while another volunteer claims it.
+4. Assigning an inactive volunteer must fail.
+5. Starting a task without accepting it must fail.
+6. Completing an unassigned task must fail.
+7. Completing another volunteer's task must fail.
+8. Repeated completion must not create duplicate inventory changes.
+9. Reassigning an eligible task must remove previous assignment access.
+10. Reassigning a task after physical pickup or dispatch must require proper handover or return handling.
+11. Failed pickup must not increase inventory.
+12. Failed delivery after dispatch must not automatically restore warehouse stock.
+13. Cancelled tasks must not remain claimable.
+
+## Inventory edge cases
+
+1. Request approval exceeding available stock must fail.
+2. Two admins approving requests simultaneously must not over-allocate inventory.
+3. Inventory must never become negative.
+4. Reserved stock must never exceed warehouse stock.
+5. Pending donations must not count as available stock.
+6. Picked-up donations must not count as warehouse stock.
+7. Pending shelter requests must not reserve stock.
+8. Approved requests must reserve stock.
+9. Cancelling an approved request before dispatch must release reservation.
+10. Cancelling after dispatch must not release nonexistent reservation.
+11. Repeated dispatch must not deduct stock twice.
+12. Repeated receipt confirmation must not distribute stock twice.
+13. Returned stock must only be restored after actual return confirmation.
+14. Missing stock must be tracked separately.
+15. Blankets and jackets must have independent inventory records.
+
+## Shelter request edge cases
+
+1. Requesting zero items must fail.
+2. Negative requested quantity must fail.
+3. Invalid urgency must fail.
+4. Missing delivery address must fail.
+5. Approved quantity greater than requested quantity must fail.
+6. Partial approval must work.
+7. Approving an already approved request must fail without duplicate reservation.
+8. Rejecting an already dispatched request must fail.
+9. Editing an approved request must fail.
+10. Shelter can cancel its pending request.
+11. Approved request cancellation before dispatch must release stock.
+12. Shelter must not confirm an undelivered distribution.
+13. Received quantity greater than dispatched quantity must fail.
+14. Received quantity lower than dispatched quantity must create discrepancy.
+15. Repeated confirmation must not duplicate distributed stock.
+
+## General frontend edge cases
+
+1. Backend unavailable.
+2. Database unavailable.
+3. Slow network.
+4. Empty donation list.
+5. Empty inventory.
+6. No available tasks.
+7. No shelter requests.
+8. Invalid route.
+9. Expired login session.
+10. Rapid repeated button clicks.
+11. Refresh during an operation.
+12. Stale inventory displayed before approval.
+13. Concurrent changes by another user.
+14. Mobile screen overflow.
+15. Long names and addresses.
+
+# 26. SECURITY REQUIREMENTS
+
+- Hash passwords using Argon2.
+- Use environment variables for secrets.
+- Validate all request bodies.
+- Enforce backend RBAC.
+- Enforce resource ownership.
+- Use SQLAlchemy parameterized queries.
+- Configure CORS using explicit frontend origins.
+- Never allow wildcard origins with credentials.
+- Prevent privilege escalation.
+- Do not expose password hashes.
+- Do not expose private donor addresses to unrelated users.
+- Limit public registration fields.
+- Prevent mass assignment vulnerabilities.
+- Apply reasonable authentication rate limiting.
+- Validate input lengths.
+- Avoid rendering unsanitized HTML.
+- Use HTTPS in deployment.
+- Keep demo credentials disabled in production.
+- Add `.env` files to `.gitignore`.
+- Do not log passwords or authentication tokens.
+
+# 27. BACKEND FOLDER STRUCTURE
+
+Use a simple modular architecture.
+
+    blanket-run/
+      backend/
+        app/
+          main.py
+          config.py
+          database.py
+          dependencies.py
+          core/
+            security.py
+            exceptions.py
+            enums.py
+          models/
+            user.py
+            shelter.py
+            donation.py
+            inventory.py
+            shelter_request.py
+            volunteer_task.py
+            distribution.py
+            notification.py
+            activity_log.py
+          schemas/
+            auth.py
+            donation.py
+            inventory.py
+            shelter_request.py
+            task.py
+            distribution.py
+          routers/
+            auth.py
+            donations.py
+            inventory.py
+            requests.py
+            tasks.py
+            distributions.py
+            dashboard.py
+            notifications.py
+          services/
+            auth_service.py
+            donation_service.py
+            inventory_service.py
+            request_service.py
+            task_service.py
+            distribution_service.py
+            notification_service.py
+          utils/
+            responses.py
+            pagination.py
+        alembic/
+        scripts/
+          seed_demo.py
+        tests/
+        requirements.txt
+        alembic.ini
+        .env.example
+
+Keep business logic in services.
+
+Keep API routing in routers.
+
+Keep database models separate from validation schemas.
+
+Do not create unnecessary abstraction layers.
+
+# 28. FRONTEND FOLDER STRUCTURE
+
+    frontend/
+      src/
+        api/
+          client.ts
+          auth.ts
+          donations.ts
+          inventory.ts
+          requests.ts
+          tasks.ts
+          distributions.ts
+          dashboard.ts
+        components/
+          common/
+          forms/
+          tables/
+          dashboard/
+        layouts/
+          AdminDashboardLayout.tsx
+          UserDashboardLayout.tsx
+        pages/
+          public/
+            LandingPage.tsx
+            LoginPage.tsx
+            RegisterPage.tsx
+          admin/
+            Overview.tsx
+            Donations.tsx
+            Inventory.tsx
+            Requests.tsx
+            Tasks.tsx
+            Distributions.tsx
+          user/
+            Overview.tsx
+            NewDonation.tsx
+            MyDonations.tsx
+            AvailableTasks.tsx
+            MyTasks.tsx
+            TaskHistory.tsx
+            NewRequest.tsx
+            MyRequests.tsx
+            ReceivedItems.tsx
+          Profile.tsx
+          NotFound.tsx
+        context/
+          AuthContext.tsx
+        hooks/
+        routes/
+        types/
+        utils/
+        App.tsx
+        main.tsx
+        index.css
+      package.json
+      .env.example
+
+Use consistent naming conventions.
+
+# 29. ENVIRONMENT CONFIGURATION
+
+Create backend `.env.example` containing:
+
+    APP_NAME=Blanket Run
+    APP_ENV=development
+    DEBUG=true
+
+    DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/blanket_run
+
+    JWT_SECRET_KEY=REPLACE_WITH_A_SECURE_RANDOM_SECRET
+    JWT_ALGORITHM=HS256
+    ACCESS_TOKEN_EXPIRE_MINUTES=60
+
+    CORS_ORIGINS=["http://localhost:5173"]
+
+    ENABLE_DEMO_ACCOUNTS=true
+    DEFAULT_WAREHOUSE_ADDRESS=Blanket Run Collection Center
+
+Create frontend `.env.example` containing:
+
+    VITE_API_BASE_URL=http://localhost:8000/api/v1
+    VITE_APP_NAME=Blanket Run
+    VITE_ENABLE_DEMO_ACCOUNTS=true
+
+Requirements:
+
+- Load backend configuration using pydantic-settings.
+- Validate required environment variables.
+- Reject insecure placeholder JWT secrets outside development.
+- Do not hardcode actual database passwords.
+- Never expose JWT secret through VITE variables.
+- Document how to generate a secure JWT secret.
+- Include all required environment setup instructions.
+
+Generate a JWT secret locally using:
+
+    python -c "import secrets; print(secrets.token_hex(32))"
+
+No external API key is required.
+
+# 30. DATABASE SEEDING
+
+Create an idempotent demo seed script.
+
+Seed:
+
+- One NGO admin.
+- One donor.
+- Two volunteers.
+- One shelter.
+- Inventory records for blankets and jackets.
+- Sample donation history.
+- Sample shelter requests.
+- Sample available tasks.
+- Sample completed distributions.
+- Sample notifications.
+
+Ensure seeded inventory totals are consistent with seeded inventory transactions.
+
+Do not create impossible states.
+
+Do not reset existing user data when rerunning the seed script.
+
+Provide an optional empty-data setup for testing a completely fresh donation lifecycle.
+
+# 31. TESTING REQUIREMENTS
+
+Use Pytest for backend tests.
+
+Use a separate test database.
+
+Implement:
+
+- Authentication tests.
+- RBAC tests.
+- Resource ownership tests.
+- Donation creation tests.
+- Donation approval tests.
+- Pickup workflow tests.
+- Inventory transaction tests.
+- Shelter request tests.
+- Stock reservation tests.
+- Concurrent task claim tests.
+- Concurrent stock approval tests.
+- Delivery confirmation tests.
+- Duplicate operation tests.
+- Cancellation tests.
+- Discrepancy resolution tests.
+
+Use PostgreSQL for concurrency-sensitive tests.
+
+Do not rely only on SQLite to verify PostgreSQL row-locking behavior.
+
+Test frontend forms, navigation and API error handling.
+
+Use a small number of meaningful end-to-end tests for the complete workflow.
+
+# 32. MANDATORY END-TO-END DEMO
+
+The final application must successfully complete this scenario using actual database operations and backend APIs.
+
+Initial inventory:
+
+Blankets = 0.
+
+Jackets = 0.
+
+Step 1:
+
+Log in as Donor.
+
+Submit donation of 50 blankets.
+
+Expected:
+
+Donation status = PENDING.
+
+Inventory = 0.
+
+Step 2:
+
+Log in as Admin.
+
+Approve donation.
+
+Expected:
+
+Donation status = APPROVED.
+
+Pickup task created.
+
+Inventory = 0.
+
+Step 3:
+
+Log in as Volunteer.
+
+Claim pickup task.
+
+Accept task.
+
+Start pickup.
+
+Confirm collection of 50 blankets.
+
+Expected:
+
+Donation status = PICKED_UP.
+
+Warehouse inventory = 0.
+
+Step 4:
+
+Confirm warehouse handover.
+
+Expected:
+
+Donation status = COLLECTED.
+
+Task status = COMPLETED.
+
+Warehouse stock = 50.
+
+Available stock = 50.
+
+Step 5:
+
+Log in as Shelter.
+
+Submit request for 30 blankets.
+
+Expected:
+
+Request status = PENDING.
+
+Available stock = 50.
+
+Step 6:
+
+Log in as Admin.
+
+Approve request for 30 blankets.
+
+Expected:
+
+Warehouse stock = 50.
+
+Reserved stock = 30.
+
+Available stock = 20.
+
+Delivery task created.
+
+Step 7:
+
+Log in as Volunteer.
+
+Claim delivery task.
+
+Accept task.
+
+Start delivery.
+
+Expected:
+
+Warehouse stock = 20.
+
+Reserved stock = 0.
+
+In-transit stock = 30.
+
+Step 8:
+
+Mark delivered.
+
+Expected:
+
+Request status = AWAITING_CONFIRMATION.
+
+Step 9:
+
+Log in as Shelter.
+
+Confirm receipt of 30 blankets.
+
+Expected:
+
+Request status = COMPLETED.
+
+Distribution status = COMPLETED.
+
+Volunteer task status = COMPLETED.
+
+Warehouse stock = 20.
+
+Available stock = 20.
+
+Reserved stock = 0.
+
+In-transit stock = 0.
+
+Distributed stock = 30.
+
+Step 10:
+
+Log in as Admin.
+
+Verify all dashboard statistics and transaction history.
+
+All dashboards must display consistent database-backed information.
+
+# 33. ADDITIONAL DEMO TESTS
+
+Test these important cases before declaring completion.
+
+## Insufficient stock
+
+Available stock = 20.
+
+Shelter requests 50.
+
+Admin attempts to approve 50.
+
+Expected: Reject operation with meaningful error.
+
+Admin approves 20.
+
+Expected: PARTIALLY_APPROVED.
+
+## Duplicate pickup
+
+Volunteer confirms warehouse handover twice.
+
+Expected: Second request must not increase inventory.
+
+## Duplicate claim
+
+Two volunteers attempt to claim the same task.
+
+Expected: Exactly one successful claim.
+
+## Reservation cancellation
+
+Admin approves 10 blankets.
+
+Admin cancels before dispatch.
+
+Expected: Reserved quantity decreases and available quantity increases.
+
+## Delivery mismatch
+
+Volunteer dispatches 10 blankets.
+
+Shelter confirms 8.
+
+Expected:
+
+8 blankets counted as distributed.
+
+2 blankets remain unaccounted for in transit.
+
+Distribution status = DISCREPANCY.
+
+Admin resolves remaining 2 as physically returned or lost.
+
+## Unauthorized access
+
+Donor attempts to call inventory mutation or admin approval API.
+
+Expected: HTTP 403.
+
+# 34. DEVELOPMENT EXECUTION ORDER
+
+Do not build everything randomly.
+
+Follow this sequence.
+
+## Phase 1: Foundation
+
+- Inspect existing workspace.
+- Create project structure.
+- Configure frontend and backend.
+- Create environment example files.
+- Connect PostgreSQL.
+- Create database models.
+- Create Alembic migrations.
+- Create health endpoint.
+
+## Phase 2: Authentication
+
+- Implement registration.
+- Implement login.
+- Implement JWT validation.
+- Implement RBAC.
+- Create demo accounts.
+- Build login and registration UI.
+- Connect authentication APIs.
+- Implement protected routes.
+
+## Phase 3: Donation workflow
+
+- Build donation APIs.
+- Build admin donation approval.
+- Build volunteer pickup task management.
+- Implement warehouse confirmation.
+- Implement inventory transactions.
+- Build related frontend pages.
+- Test complete donation cycle.
+
+## Phase 4: Shelter and distribution workflow
+
+- Build shelter request APIs.
+- Implement stock reservation.
+- Implement delivery tasks.
+- Implement dispatch.
+- Implement shelter confirmation.
+- Implement discrepancy handling.
+- Connect frontend pages.
+- Test complete distribution cycle.
+
+## Phase 5: Dashboards
+
+- Build admin dashboard.
+- Build common user dashboard.
+- Connect real statistics.
+- Implement role-based navigation.
+- Implement notifications.
+- Implement activity history.
+- Implement automatic data refresh.
+
+## Phase 6: UI polish
+
+- Apply complete design system.
+- Improve spacing and typography.
+- Improve responsive behavior.
+- Add loading skeletons.
+- Add empty states.
+- Add confirmation dialogs.
+- Add status badges.
+- Verify all navigation.
+
+## Phase 7: Testing and documentation
+
+- Run backend tests.
+- Run frontend build.
+- Test complete end-to-end scenario.
+- Fix all discovered errors.
+- Verify all buttons.
+- Verify all APIs.
+- Verify database persistence.
+- Create README.
+- Document setup and demo credentials.
+
+# 35. LOCAL DEVELOPMENT SETUP
+
+Provide beginner-friendly Windows-compatible setup instructions.
+
+Backend setup should include:
+
+    cd backend
+    python -m venv .venv
+    .venv\Scripts\activate
+    pip install -r requirements.txt
+
+Copy `.env.example` to `.env`.
+
+Configure local PostgreSQL credentials.
+
+Run migrations:
+
+    alembic upgrade head
+
+Seed demo accounts:
+
+    python -m scripts.seed_demo
+
+Start backend:
+
+    uvicorn app.main:app --reload
+
+Backend URL:
+
+    http://localhost:8000
+
+Swagger documentation:
+
+    http://localhost:8000/docs
+
+Frontend setup:
+
+    cd frontend
+    npm install
+
+Copy `.env.example` to `.env`.
+
+Start frontend:
+
+    npm run dev
+
+Frontend URL:
+
+    http://localhost:5173
+
+Do not require Docker for local development.
+
+Optional Docker configuration can be provided only after the core application works.
+
+# 36. README REQUIREMENTS
+
+Create a complete README.md containing:
+
+- Project overview.
+- Problem statement.
+- Solution.
+- Technology stack.
+- Architecture.
+- User roles.
+- Dashboard structure.
+- Complete project workflow.
+- Database setup.
+- Environment variable setup.
+- Backend installation.
+- Frontend installation.
+- Demo account credentials.
+- API documentation URL.
+- Testing instructions.
+- Screenshots if available.
+- Known limitations.
+- Future improvements.
+
+Explain that no paid external API key is required for local development.
+
+# 37. FINAL ACCEPTANCE CRITERIA
+
+The application is complete only when:
+
+- Frontend starts successfully.
+- Backend starts successfully.
+- Database connection works.
+- Database migrations work.
+- Demo accounts work.
+- Registration works.
+- Login works.
+- JWT authentication works.
+- RBAC works.
+- Two dashboard layouts work.
+- All four user roles work.
+- Donation submission works.
+- Admin donation approval works.
+- Volunteer task assignment works.
+- Volunteer task claiming works.
+- Pickup confirmation works.
+- Warehouse handover works.
+- Inventory updates correctly.
+- Shelter request submission works.
+- Full and partial approval work.
+- Stock reservation works.
+- Delivery dispatch works.
+- Shelter confirmation works.
+- Distribution history works.
+- Notifications work.
+- Dashboard statistics use real data.
+- Duplicate actions are prevented.
+- Negative stock is prevented.
+- Unauthorized access is prevented.
+- Error handling works.
+- Frontend is responsive.
+- Frontend production build succeeds.
+- Core backend tests pass.
+- Environment example files exist.
+- README contains complete setup instructions.
+
+# 38. FINAL INSTRUCTIONS TO THE CODING AGENT
+
+Start implementing the project in the current workspace.
+
+Do not stop after creating a plan.
+
+Do not create only static frontend pages.
+
+Do not leave placeholder API functions.
+
+Do not leave non-functional buttons.
+
+Do not hardcode user roles to bypass authentication.
+
+Do not use localStorage as the main database.
+
+Do not simulate successful backend operations.
+
+Do not ignore errors.
+
+Do not add unnecessary features outside the specified scope.
+
+Before implementing each module, understand its connection with the previous and next workflow stages.
+
+After implementing each module:
+
+1. Run relevant tests.
+2. Verify API responses.
+3. Verify database changes.
+4. Verify frontend integration.
+5. Fix discovered issues before proceeding.
+
+If the workspace already contains code, inspect it first and reuse working components instead of unnecessarily replacing everything.
+
+If a dependency or database is unavailable, report the exact blocker and provide setup instructions. Do not claim successful execution without testing.
+
+Prioritize:
+
+1. Correct business logic.
+2. Complete end-to-end workflow.
+3. Secure authentication and authorization.
+4. Accurate inventory management.
+5. Attractive and understandable UI.
+6. Maintainable code.
+
+At completion, provide:
+
+- Final folder structure.
+- Implemented feature summary.
+- Working API list.
+- Demo credentials.
+- Commands to run the project.
+- Test results.
+- Remaining issues, if any.
+- Final end-to-end verification report.
+
+Build Blanket Run as a complete, connected and practical donation management platform that is easy to demonstrate and understand.
+
+Start implementation now.

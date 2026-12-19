@@ -1,0 +1,577 @@
+import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { useAuth } from '../../context/AuthContext';
+import {
+  approveShelterRequest,
+  availableStock,
+  cancelShelterRequest,
+  listInventory,
+  listRequests,
+  rejectShelterRequest,
+} from '../../services/blanketRunService';
+import { formatDate, formatItemLabel, shortId } from '../../lib/format';
+import { CANCELLATION_REASONS, REQUEST_REJECTION_REASONS } from '../../lib/validation';
+import { StatusBadge } from '../../components/StatusBadge';
+import { ActionModal } from '../../components/ActionModal';
+import { EmptyState, ErrorBanner, LoadingSkeleton } from '../../components/States';
+import type { InventoryItem, ShelterRequest } from '../../types';
+
+export function AdminRequests() {
+  const { activeActor } = useAuth();
+  const [requests, setRequests] = useState<ShelterRequest[]>([]);
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState('ALL');
+
+  const [approveTarget, setApproveTarget] = useState<ShelterRequest | null>(null);
+  const [approveMode, setApproveMode] = useState<'FULL' | 'PARTIAL'>('FULL');
+  const [approveQty, setApproveQty] = useState('');
+  const [approvalNotes, setApprovalNotes] = useState('');
+
+  const [rejectTarget, setRejectTarget] = useState<ShelterRequest | null>(null);
+  const [rejectReasonKey, setRejectReasonKey] = useState<string>(REQUEST_REJECTION_REASONS[0]);
+  const [rejectExplanation, setRejectExplanation] = useState('');
+
+  const [cancelTarget, setCancelTarget] = useState<ShelterRequest | null>(null);
+  const [cancelReasonKey, setCancelReasonKey] = useState<string>(CANCELLATION_REASONS[0]);
+  const [cancelNote, setCancelNote] = useState('');
+
+  const [modalError, setModalError] = useState('');
+
+  const load = useCallback(async () => {
+    if (!activeActor) return;
+    try {
+      setError('');
+      const [reqs, inv] = await Promise.all([listRequests(activeActor), listInventory()]);
+      setRequests(reqs);
+      setInventory(inv);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load shelter requests.');
+    } finally {
+      setLoading(false);
+    }
+  }, [activeActor]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const getAvail = (itemType: 'BLANKET' | 'JACKET') =>
+    availableStock(inventory.find((i) => i.itemType === itemType));
+
+  const filtered = requests.filter((r) => statusFilter === 'ALL' || r.status === statusFilter);
+
+  const openApprove = (r: ShelterRequest) => {
+    const avail = getAvail(r.itemType);
+    const canFull = avail >= r.requestedQuantity;
+    setModalError('');
+    setApproveMode(canFull ? 'FULL' : 'PARTIAL');
+    setApproveQty(String(Math.min(r.requestedQuantity, avail)));
+    setApprovalNotes('');
+    setApproveTarget(r);
+  };
+
+  const handleApproveSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeActor || !approveTarget) return;
+    const avail = getAvail(approveTarget.itemType);
+    const qty =
+      approveMode === 'FULL'
+        ? approveTarget.requestedQuantity
+        : Math.floor(Number(approveQty));
+
+    if (!Number.isFinite(qty) || qty <= 0) {
+      setModalError('Approved quantity must be a positive whole number.');
+      return;
+    }
+    if (qty > approveTarget.requestedQuantity) {
+      setModalError(`Cannot exceed requested quantity (${approveTarget.requestedQuantity}).`);
+      return;
+    }
+    if (qty > avail) {
+      setModalError(`Insufficient stock: only ${avail} currently available.`);
+      return;
+    }
+
+    setModalError('');
+    setBusyId(approveTarget.requestId);
+    try {
+      await approveShelterRequest(activeActor, approveTarget.requestId, qty, approvalNotes);
+      toast.success(
+        qty === approveTarget.requestedQuantity
+          ? `Approved full quantity (${qty}) and reserved stock.`
+          : `Partially approved (${qty}/${approveTarget.requestedQuantity}) and reserved stock.`
+      );
+      setApproveTarget(null);
+      await load();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Approval failed.';
+      setModalError(msg);
+      toast.error(msg);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRejectSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeActor || !rejectTarget) return;
+    if (rejectExplanation.trim().length < 5) {
+      setModalError('Please add a brief explanation for the shelter.');
+      return;
+    }
+    const combined = `${rejectReasonKey}: ${rejectExplanation.trim()}`;
+    setModalError('');
+    setBusyId(rejectTarget.requestId);
+    try {
+      await rejectShelterRequest(activeActor, rejectTarget.requestId, combined);
+      toast.success('Shelter request rejected.');
+      setRejectTarget(null);
+      setRejectExplanation('');
+      await load();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Rejection failed.';
+      setModalError(msg);
+      toast.error(msg);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCancelSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeActor || !cancelTarget) return;
+    setBusyId(cancelTarget.requestId);
+    try {
+      await cancelShelterRequest(activeActor, cancelTarget.requestId);
+      toast.success(`Allocation cancelled and stock released (${cancelReasonKey}).`);
+      setCancelTarget(null);
+      setCancelNote('');
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Cancellation failed.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl font-extrabold tracking-tight text-[#0F172A]">
+            Shelter Requests
+          </h1>
+          <p className="mt-1 text-sm font-medium text-[#64748B]">
+            Approve full or partial quantities against real available stock. Reservations happen atomically.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3 text-sm font-bold">
+          <span className="rounded-xl border border-[#DBEAFE] bg-[#EFF6FF] px-3.5 py-2 text-[#1D4ED8] tabular-nums">
+            Blankets Available: {getAvail('BLANKET')}
+          </span>
+          <span className="rounded-xl border border-[#BBF7D0] bg-[#ECFDF5] px-3.5 py-2 text-[#15803D] tabular-nums">
+            Jackets Available: {getAvail('JACKET')}
+          </span>
+        </div>
+      </div>
+
+      {error && <ErrorBanner message={error} onRetry={load} />}
+
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        {['ALL', 'PENDING', 'APPROVED', 'PARTIALLY_APPROVED', 'DELIVERY_ASSIGNED', 'IN_TRANSIT', 'AWAITING_CONFIRMATION', 'DISCREPANCY', 'COMPLETED'].map(
+          (st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
+                statusFilter === st
+                  ? 'bg-[#0F172A] text-white'
+                  : 'border border-[#E2E8F0] bg-white text-[#475569] hover:bg-[#F1F5F9]'
+              }`}
+            >
+              {st === 'ALL' ? 'All' : st.replace(/_/g, ' ')}
+            </button>
+          )
+        )}
+      </div>
+
+      {loading ? (
+        <LoadingSkeleton rows={5} />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          title="No shelter requests"
+          description="Shelter requirements submitted for winter aid will appear here."
+        />
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[900px] text-left">
+              <thead>
+                <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-bold text-[#64748B]">
+                  <th className="px-4 py-3">Shelter</th>
+                  <th className="px-4 py-3">Item</th>
+                  <th className="px-4 py-3 text-right">Requested</th>
+                  <th className="px-4 py-3 text-right">Approved</th>
+                  <th className="px-4 py-3 text-right">Available</th>
+                  <th className="px-4 py-3">Urgency</th>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F1F5F9] text-sm">
+                {filtered.map((r) => {
+                  const avail = getAvail(r.itemType);
+                  return (
+                    <tr key={r.requestId} className="hover:bg-[#F8FAFC]">
+                      <td className="px-4 py-3.5">
+                        <p className="font-bold text-[#0F172A]">{r.shelterName}</p>
+                        <p className="font-mono text-[11px] font-medium text-[#64748B]">
+                          #{shortId(r.requestId)} · {r.deliveryArea}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5 font-semibold text-[#334155]">
+                        {formatItemLabel(r.itemType)}
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-bold tabular-nums text-[#0F172A]">
+                        {r.requestedQuantity}
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-bold tabular-nums text-[#1D4ED8]">
+                        {r.approvedQuantity || '—'}
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-bold tabular-nums text-[#15803D]">
+                        {avail}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <StatusBadge status={r.urgency} />
+                      </td>
+                      <td className="px-4 py-3.5 text-xs font-medium text-[#64748B]">
+                        {formatDate(r.createdAt)}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <StatusBadge status={r.status} />
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          {r.status === 'PENDING' && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busyId === r.requestId || avail === 0}
+                                onClick={() => openApprove(r)}
+                                className="rounded-lg bg-[#1D5BF5] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === r.requestId}
+                                onClick={() => {
+                                  setModalError('');
+                                  setRejectReasonKey(REQUEST_REJECTION_REASONS[0]);
+                                  setRejectExplanation('');
+                                  setRejectTarget(r);
+                                }}
+                                className="rounded-lg bg-[#FEE2E2] px-3 py-1.5 text-xs font-bold text-[#B91C1C] hover:bg-[#FECACA] disabled:opacity-50"
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+                          {['APPROVED', 'PARTIALLY_APPROVED', 'DELIVERY_ASSIGNED'].includes(
+                            r.status
+                          ) && (
+                            <button
+                              type="button"
+                              disabled={busyId === r.requestId}
+                              onClick={() => {
+                                setCancelReasonKey(CANCELLATION_REASONS[0]);
+                                setCancelNote('');
+                                setCancelTarget(r);
+                              }}
+                              className="rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-bold text-[#475569] hover:bg-[#E2E8F0]"
+                            >
+                              Release Stock
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Approve Shelter Request Modal */}
+      <ActionModal
+        open={Boolean(approveTarget)}
+        title={approveTarget ? `Approve Request · ${approveTarget.shelterName}` : 'Approve Request'}
+        subtitle={approveTarget ? `Request ID: ${approveTarget.requestId}` : ''}
+        onClose={() => setApproveTarget(null)}
+      >
+        {approveTarget && (() => {
+          const avail = getAvail(approveTarget.itemType);
+          const maxAllow = Math.min(approveTarget.requestedQuantity, avail);
+          const canFull = avail >= approveTarget.requestedQuantity;
+          return (
+            <form onSubmit={handleApproveSubmit} className="space-y-4">
+              <div className="grid grid-cols-3 gap-3 rounded-xl bg-[#F8FAFC] p-3.5 text-xs">
+                <div>
+                  <p className="font-bold text-[#64748B]">Requested</p>
+                  <p className="mt-0.5 text-base font-extrabold tabular-nums text-[#0F172A]">
+                    {approveTarget.requestedQuantity}
+                  </p>
+                </div>
+                <div>
+                  <p className="font-bold text-[#64748B]">Available Stock</p>
+                  <p className="mt-0.5 text-base font-extrabold tabular-nums text-[#15803D]">
+                    {avail}
+                  </p>
+                </div>
+                <div>
+                  <p className="font-bold text-[#64748B]">Urgency</p>
+                  <div className="mt-1">
+                    <StatusBadge status={approveTarget.urgency} />
+                  </div>
+                </div>
+              </div>
+
+              {approveTarget.criticalExplanation && (
+                <p className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-bold text-[#991B1B]">
+                  Critical note: {approveTarget.criticalExplanation}
+                </p>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={!canFull}
+                  onClick={() => {
+                    setApproveMode('FULL');
+                    setApproveQty(String(approveTarget.requestedQuantity));
+                  }}
+                  className={`rounded-xl border-2 px-3 py-2.5 text-xs font-extrabold transition-all disabled:opacity-40 ${
+                    approveMode === 'FULL'
+                      ? 'border-[#1D5BF5] bg-[#EFF6FF] text-[#1D5BF5]'
+                      : 'border-[#E2E8F0] bg-white text-[#475569]'
+                  }`}
+                >
+                  Full Approval ({approveTarget.requestedQuantity})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setApproveMode('PARTIAL');
+                    setApproveQty(String(Math.max(1, maxAllow)));
+                  }}
+                  className={`rounded-xl border-2 px-3 py-2.5 text-xs font-extrabold transition-all ${
+                    approveMode === 'PARTIAL'
+                      ? 'border-[#1D5BF5] bg-[#EFF6FF] text-[#1D5BF5]'
+                      : 'border-[#E2E8F0] bg-white text-[#475569]'
+                  }`}
+                >
+                  Partial Approval
+                </button>
+              </div>
+
+              {approveMode === 'PARTIAL' && (
+                <div>
+                  <label className="block text-xs font-bold text-[#0F172A]">
+                    Approved Quantity (max {maxAllow}) <span className="text-[#DC2626]">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={maxAllow}
+                    required
+                    value={approveQty}
+                    onChange={(e) => setApproveQty(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm font-bold tabular-nums focus:border-[#1D5BF5] focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-[#0F172A]">
+                  Approval Notes <span className="text-[#94A3B8]">(optional)</span>
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={300}
+                  value={approvalNotes}
+                  onChange={(e) => setApprovalNotes(e.target.value)}
+                  placeholder="Allocation note for shelter and dispatch team..."
+                  className="mt-1 w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm font-medium focus:border-[#1D5BF5] focus:outline-none"
+                />
+              </div>
+
+              {modalError && (
+                <p className="rounded-xl bg-[#FEE2E2] px-3.5 py-2 text-xs font-bold text-[#B91C1C]">
+                  {modalError}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setApproveTarget(null)}
+                  className="rounded-xl border border-[#CBD5E1] px-4 py-2 text-xs font-bold text-[#334155]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyId === approveTarget.requestId}
+                  className="rounded-xl bg-[#1D5BF5] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
+                >
+                  {busyId === approveTarget.requestId ? 'Reserving...' : 'Reserve & Approve'}
+                </button>
+              </div>
+            </form>
+          );
+        })()}
+      </ActionModal>
+
+      {/* Reject Request Modal */}
+      <ActionModal
+        open={Boolean(rejectTarget)}
+        title="Reject Shelter Request"
+        subtitle={rejectTarget ? `${rejectTarget.shelterName} · ${rejectTarget.requestId}` : ''}
+        onClose={() => setRejectTarget(null)}
+      >
+        {rejectTarget && (
+          <form onSubmit={handleRejectSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A]">
+                Rejection Reason <span className="text-[#DC2626]">*</span>
+              </label>
+              <select
+                value={rejectReasonKey}
+                onChange={(e) => setRejectReasonKey(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm font-medium focus:border-[#1D5BF5] focus:outline-none"
+              >
+                {REQUEST_REJECTION_REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A]">
+                Explanation for Shelter <span className="text-[#DC2626]">*</span>
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={rejectExplanation}
+                onChange={(e) => setRejectExplanation(e.target.value)}
+                placeholder="Share reason and suggested next steps..."
+                className="mt-1 w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm font-medium focus:border-[#1D5BF5] focus:outline-none"
+              />
+            </div>
+
+            {modalError && (
+              <p className="rounded-xl bg-[#FEE2E2] px-3.5 py-2 text-xs font-bold text-[#B91C1C]">
+                {modalError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="rounded-xl border border-[#CBD5E1] px-4 py-2 text-xs font-bold text-[#334155]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyId === rejectTarget.requestId}
+                className="rounded-xl bg-[#DC2626] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#B91C1C] disabled:opacity-60"
+              >
+                {busyId === rejectTarget.requestId ? 'Rejecting...' : 'Confirm Rejection'}
+              </button>
+            </div>
+          </form>
+        )}
+      </ActionModal>
+
+      {/* Release Stock / Cancel Modal */}
+      <ActionModal
+        open={Boolean(cancelTarget)}
+        title="Release Reserved Stock"
+        subtitle="Cancels this pre-dispatch allocation and returns stock to available inventory."
+        onClose={() => setCancelTarget(null)}
+      >
+        {cancelTarget && (
+          <form onSubmit={handleCancelSubmit} className="space-y-4">
+            <div className="rounded-xl bg-[#F8FAFC] p-3.5 text-xs">
+              <p className="font-bold text-[#64748B]">Allocation</p>
+              <p className="mt-0.5 font-extrabold text-[#0F172A]">
+                {cancelTarget.shelterName} · {cancelTarget.approvedQuantity}{' '}
+                {formatItemLabel(cancelTarget.itemType, cancelTarget.approvedQuantity)}
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A]">
+                Cancellation Reason <span className="text-[#DC2626]">*</span>
+              </label>
+              <select
+                value={cancelReasonKey}
+                onChange={(e) => setCancelReasonKey(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm font-medium focus:border-[#1D5BF5] focus:outline-none"
+              >
+                {CANCELLATION_REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A]">
+                Notes <span className="text-[#94A3B8]">(optional)</span>
+              </label>
+              <textarea
+                rows={2}
+                value={cancelNote}
+                onChange={(e) => setCancelNote(e.target.value)}
+                placeholder="Reason for releasing reserved units..."
+                className="mt-1 w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm font-medium focus:border-[#1D5BF5] focus:outline-none"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                className="rounded-xl border border-[#CBD5E1] px-4 py-2 text-xs font-bold text-[#334155]"
+              >
+                Keep Allocation
+              </button>
+              <button
+                type="submit"
+                disabled={busyId === cancelTarget.requestId}
+                className="rounded-xl bg-[#DC2626] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#B91C1C] disabled:opacity-60"
+              >
+                {busyId === cancelTarget.requestId ? 'Releasing...' : 'Confirm Release'}
+              </button>
+            </div>
+          </form>
+        )}
+      </ActionModal>
+    </div>
+  );
+}

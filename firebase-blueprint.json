@@ -1,0 +1,375 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing role and contact details.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["ngo_admin", "donor", "volunteer", "shelter"] },
+        "shelterName": { "type": "string", "maxLength": 120 },
+        "shelterAddress": { "type": "string", "maxLength": 240 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "role", "isActive", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Warehouse inventory ledger summary for BLANKET or JACKET.",
+      "type": "object",
+      "properties": {
+        "itemType": { "type": "string", "enum": ["BLANKET", "JACKET"] },
+        "warehouseQuantity": { "type": "integer" },
+        "reservedQuantity": { "type": "integer" },
+        "inTransitQuantity": { "type": "integer" },
+        "distributedQuantity": { "type": "integer" },
+        "lostQuantity": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "itemType",
+        "warehouseQuantity",
+        "reservedQuantity",
+        "inTransitQuantity",
+        "distributedQuantity",
+        "lostQuantity",
+        "updatedAt"
+      ]
+    },
+    "InventoryTransaction": {
+      "title": "InventoryTransaction",
+      "description": "Immutable stock movement record keyed by unique operationKey.",
+      "type": "object",
+      "properties": {
+        "operationKey": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "itemType": { "type": "string", "enum": ["BLANKET", "JACKET"] },
+        "transactionType": {
+          "type": "string",
+          "enum": [
+            "DONATION_RECEIVED",
+            "STOCK_RESERVED",
+            "RESERVATION_RELEASED",
+            "DELIVERY_DISPATCHED",
+            "DELIVERY_CONFIRMED",
+            "STOCK_RETURNED",
+            "STOCK_LOST"
+          ]
+        },
+        "warehouseDelta": { "type": "integer" },
+        "reservedDelta": { "type": "integer" },
+        "inTransitDelta": { "type": "integer" },
+        "distributedDelta": { "type": "integer" },
+        "lostDelta": { "type": "integer" },
+        "referenceType": { "type": "string", "maxLength": 40 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 300 },
+        "performedByUid": { "type": "string", "maxLength": 128 },
+        "performedByName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "operationKey",
+        "itemType",
+        "transactionType",
+        "warehouseDelta",
+        "reservedDelta",
+        "inTransitDelta",
+        "distributedDelta",
+        "lostDelta",
+        "referenceType",
+        "referenceId",
+        "performedByUid",
+        "performedByName",
+        "createdAt"
+      ]
+    },
+    "Donation": {
+      "title": "Donation",
+      "description": "Donor submission for winter blankets or jackets.",
+      "type": "object",
+      "properties": {
+        "donationId": { "type": "string", "maxLength": 128 },
+        "donorId": { "type": "string", "maxLength": 128 },
+        "donorName": { "type": "string", "maxLength": 100 },
+        "itemType": { "type": "string", "enum": ["BLANKET", "JACKET"] },
+        "submittedQuantity": { "type": "integer" },
+        "collectedQuantity": { "type": "integer" },
+        "condition": { "type": "string", "enum": ["NEW", "GOOD"] },
+        "pickupArea": { "type": "string", "maxLength": 120 },
+        "pickupAddress": { "type": "string", "maxLength": 240 },
+        "contactPhone": { "type": "string", "maxLength": 32 },
+        "preferredPickupDate": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "APPROVED", "REJECTED", "PICKUP_ASSIGNED", "PICKED_UP", "COLLECTED", "CANCELLED"]
+        },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "assignedVolunteerId": { "type": "string", "maxLength": 128 },
+        "assignedVolunteerName": { "type": "string", "maxLength": 100 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "donationId",
+        "donorId",
+        "donorName",
+        "itemType",
+        "submittedQuantity",
+        "collectedQuantity",
+        "condition",
+        "pickupArea",
+        "pickupAddress",
+        "contactPhone",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShelterRequest": {
+      "title": "ShelterRequest",
+      "description": "Shelter request for blankets or jackets.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "maxLength": 128 },
+        "shelterId": { "type": "string", "maxLength": 128 },
+        "shelterName": { "type": "string", "maxLength": 120 },
+        "itemType": { "type": "string", "enum": ["BLANKET", "JACKET"] },
+        "requestedQuantity": { "type": "integer" },
+        "approvedQuantity": { "type": "integer" },
+        "receivedQuantity": { "type": "integer" },
+        "urgency": { "type": "string", "enum": ["NORMAL", "HIGH", "CRITICAL"] },
+        "deliveryArea": { "type": "string", "maxLength": 120 },
+        "deliveryAddress": { "type": "string", "maxLength": 240 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "APPROVED",
+            "PARTIALLY_APPROVED",
+            "REJECTED",
+            "DELIVERY_ASSIGNED",
+            "IN_TRANSIT",
+            "AWAITING_CONFIRMATION",
+            "DISCREPANCY",
+            "COMPLETED",
+            "CANCELLED"
+          ]
+        },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "assignedVolunteerId": { "type": "string", "maxLength": 128 },
+        "assignedVolunteerName": { "type": "string", "maxLength": 100 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "distributionId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "requestId",
+        "shelterId",
+        "shelterName",
+        "itemType",
+        "requestedQuantity",
+        "approvedQuantity",
+        "receivedQuantity",
+        "urgency",
+        "deliveryArea",
+        "deliveryAddress",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VolunteerTask": {
+      "title": "VolunteerTask",
+      "description": "Pickup or delivery task assigned to or claimable by volunteers.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "maxLength": 128 },
+        "taskType": { "type": "string", "enum": ["PICKUP", "DELIVERY"] },
+        "volunteerId": { "type": "string", "maxLength": 128 },
+        "volunteerName": { "type": "string", "maxLength": 100 },
+        "donationId": { "type": "string", "maxLength": 128 },
+        "shelterRequestId": { "type": "string", "maxLength": 128 },
+        "distributionId": { "type": "string", "maxLength": 128 },
+        "itemType": { "type": "string", "enum": ["BLANKET", "JACKET"] },
+        "assignedQuantity": { "type": "integer" },
+        "actualQuantity": { "type": "integer" },
+        "pickupArea": { "type": "string", "maxLength": 120 },
+        "destinationArea": { "type": "string", "maxLength": 120 },
+        "pickupAddress": { "type": "string", "maxLength": 240 },
+        "destinationAddress": { "type": "string", "maxLength": 240 },
+        "contactPhone": { "type": "string", "maxLength": 32 },
+        "counterpartyName": { "type": "string", "maxLength": 120 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "AVAILABLE",
+            "ASSIGNED",
+            "ACCEPTED",
+            "IN_PROGRESS",
+            "PICKED_UP",
+            "DELIVERED",
+            "COMPLETED",
+            "FAILED",
+            "CANCELLED"
+          ]
+        },
+        "issueReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "taskId",
+        "taskType",
+        "itemType",
+        "assignedQuantity",
+        "actualQuantity",
+        "pickupArea",
+        "destinationArea",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Distribution": {
+      "title": "Distribution",
+      "description": "Allocation and delivery tracking record linking request, task, and shelter receipt.",
+      "type": "object",
+      "properties": {
+        "distributionId": { "type": "string", "maxLength": 128 },
+        "shelterRequestId": { "type": "string", "maxLength": 128 },
+        "volunteerTaskId": { "type": "string", "maxLength": 128 },
+        "shelterId": { "type": "string", "maxLength": 128 },
+        "shelterName": { "type": "string", "maxLength": 120 },
+        "volunteerId": { "type": "string", "maxLength": 128 },
+        "volunteerName": { "type": "string", "maxLength": 100 },
+        "itemType": { "type": "string", "enum": ["BLANKET", "JACKET"] },
+        "allocatedQuantity": { "type": "integer" },
+        "dispatchedQuantity": { "type": "integer" },
+        "receivedQuantity": { "type": "integer" },
+        "returnedQuantity": { "type": "integer" },
+        "lostQuantity": { "type": "integer" },
+        "status": {
+          "type": "string",
+          "enum": ["ALLOCATED", "IN_TRANSIT", "AWAITING_CONFIRMATION", "DISCREPANCY", "COMPLETED", "CANCELLED"]
+        },
+        "deliveryNotes": { "type": "string", "maxLength": 400 },
+        "confirmationNotes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "distributionId",
+        "shelterRequestId",
+        "volunteerTaskId",
+        "shelterId",
+        "shelterName",
+        "itemType",
+        "allocatedQuantity",
+        "dispatchedQuantity",
+        "receivedQuantity",
+        "returnedQuantity",
+        "lostQuantity",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User notification entry for workflow updates.",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 360 },
+        "notificationType": { "type": "string", "maxLength": 48 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationId", "userId", "title", "message", "notificationType", "isRead", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Append-only platform activity trail for NGO Admin review.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 100 },
+        "userRole": { "type": "string", "maxLength": 32 },
+        "action": { "type": "string", "maxLength": 64 },
+        "entityType": { "type": "string", "maxLength": 48 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 360 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "userId", "userName", "userRole", "action", "entityType", "entityId", "description", "createdAt"]
+    },
+    "PlatformStats": {
+      "title": "PlatformStats",
+      "description": "Public non-PII aggregate impact summary displayed on landing page.",
+      "type": "object",
+      "properties": {
+        "totalDonations": { "type": "integer" },
+        "availableStock": { "type": "integer" },
+        "distributedItems": { "type": "integer" },
+        "completedDeliveries": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["totalDonations", "availableStock", "distributedItems", "completedDeliveries", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account documents keyed by Auth UID."
+    },
+    "/inventory/{itemType}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Warehouse inventory counts keyed by BLANKET or JACKET."
+    },
+    "/inventory_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/InventoryTransaction" },
+      "description": "Immutable inventory transaction ledger keyed by operationKey."
+    },
+    "/donations/{donationId}": {
+      "schema": { "$ref": "#/entities/Donation" },
+      "description": "Donation submissions and pickup lifecycle records."
+    },
+    "/shelter_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ShelterRequest" },
+      "description": "Shelter item requests and fulfillment status records."
+    },
+    "/volunteer_tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/VolunteerTask" },
+      "description": "Pickup and delivery tasks claimable or assigned to volunteers."
+    },
+    "/distributions/{distributionId}": {
+      "schema": { "$ref": "#/entities/Distribution" },
+      "description": "Shelter allocation and delivery confirmation records."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Per-user workflow notifications."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Append-only platform activity log."
+    },
+    "/platform_stats/{statId}": {
+      "schema": { "$ref": "#/entities/PlatformStats" },
+      "description": "Non-PII aggregate impact summary for public landing page."
+    }
+  }
+}
