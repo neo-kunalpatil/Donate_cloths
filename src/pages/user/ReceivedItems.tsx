@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import {
   confirmDistributionReceipt,
-  listDistributions,
+  subscribeDistributions,
 } from '../../services/blanketRunService';
-import { formatDate, formatItemLabel } from '../../lib/format';
+import { formatDate, formatDateTime, formatItemLabel } from '../../lib/format';
 import { MEDIA } from '../../lib/media';
 import { RECEIVED_CONDITIONS } from '../../lib/validation';
 import { MediaImage } from '../../components/MediaImage';
@@ -19,6 +19,7 @@ export function ReceivedItems() {
   const [distributions, setDistributions] = useState<Distribution[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [retryKey, setRetryKey] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<Distribution | null>(null);
 
@@ -31,26 +32,30 @@ export function ReceivedItems() {
   const [confirmedBox, setConfirmedBox] = useState(false);
   const [modalError, setModalError] = useState('');
 
-  const load = useCallback(async () => {
-    if (!activeActor) return;
-    try {
-      setError('');
-      setDistributions(await listDistributions(activeActor));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load deliveries.');
-    } finally {
-      setLoading(false);
-    }
-  }, [activeActor]);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!activeActor) return;
+    setLoading(true);
+    setError('');
+    const unsub = subscribeDistributions(
+      activeActor,
+      (data) => {
+        setDistributions(data);
+        setLoading(false);
+      },
+      (err) => {
+        setError(err.message || 'Unable to load deliveries.');
+        setLoading(false);
+      }
+    );
+    return () => unsub();
+  }, [activeActor, retryKey]);
+
+  const load = () => setRetryKey((k) => k + 1);
 
   const openConfirm = (dist: Distribution) => {
     setModalError('');
-    setReceivedQty(String(dist.dispatchedQuantity));
-    setReceiverName(activeActor?.contactPerson || activeActor?.fullName || '');
+    setReceivedQty(String(dist.volunteerDeliveredQuantity || dist.dispatchedQuantity));
+    setReceiverName(dist.receiverName || activeActor?.contactPerson || activeActor?.fullName || '');
     setReceivedCondition(RECEIVED_CONDITIONS[1]);
     setConfirmationNotes('');
     setDiscrepancyReason('');
@@ -96,10 +101,9 @@ export function ReceivedItems() {
       if (outcome === 'COMPLETED') {
         toast.success(`All ${qty} items confirmed received!`);
       } else {
-        toast.warning('Quantity mismatch flagged. Admin will resolve the difference.');
+        toast.warning('Quantity mismatch flagged. Admin has been notified to resolve the difference.');
       }
       setConfirmTarget(null);
-      await load();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not confirm receipt.';
       setModalError(msg);
@@ -159,8 +163,12 @@ export function ReceivedItems() {
                     )}
                   </h3>
                   <p className="text-xs font-medium text-[#64748B]">
-                    Dispatched: {dist.dispatchedQuantity} · Received: {dist.receivedQuantity} ·{' '}
-                    {formatDate(dist.updatedAt)}
+                    Approved: {dist.allocatedQuantity} · Dispatched: {dist.dispatchedQuantity}
+                    {dist.volunteerDeliveredQuantity !== undefined
+                      ? ` · Reported Delivered: ${dist.volunteerDeliveredQuantity}`
+                      : ''}{' '}
+                    · Received: {dist.receivedQuantity} ·{' '}
+                    {formatDate(dist.deliveredAt || dist.updatedAt)}
                   </p>
                   {dist.deliveryNotes && (
                     <p className="mt-1 text-xs font-medium text-[#475569]">
@@ -202,7 +210,7 @@ export function ReceivedItems() {
       >
         {confirmTarget && (
           <form onSubmit={handleConfirm} className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#F8FAFC] p-3.5 text-xs">
+            <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#F8FAFC] p-3.5 text-xs sm:grid-cols-3">
               <div>
                 <p className="font-bold text-[#64748B]">Item Category</p>
                 <p className="mt-0.5 font-extrabold text-[#0F172A]">
@@ -210,9 +218,27 @@ export function ReceivedItems() {
                 </p>
               </div>
               <div>
-                <p className="font-bold text-[#64748B]">Expected Quantity</p>
+                <p className="font-bold text-[#64748B]">Approved Qty</p>
                 <p className="mt-0.5 text-base font-extrabold tabular-nums text-[#0F172A]">
+                  {confirmTarget.allocatedQuantity}
+                </p>
+              </div>
+              <div>
+                <p className="font-bold text-[#64748B]">Dispatched Qty</p>
+                <p className="mt-0.5 text-base font-extrabold tabular-nums text-[#C2410C]">
                   {confirmTarget.dispatchedQuantity}
+                </p>
+              </div>
+              <div>
+                <p className="font-bold text-[#64748B]">Volunteer Reported</p>
+                <p className="mt-0.5 text-base font-extrabold tabular-nums text-[#1D4ED8]">
+                  {confirmTarget.volunteerDeliveredQuantity ?? confirmTarget.dispatchedQuantity}
+                </p>
+              </div>
+              <div className="col-span-2">
+                <p className="font-bold text-[#64748B]">Delivery Date</p>
+                <p className="mt-0.5 font-semibold text-[#0F172A]">
+                  {confirmTarget.deliveredAt ? formatDateTime(confirmTarget.deliveredAt) : formatDate(confirmTarget.updatedAt)}
                 </p>
               </div>
             </div>

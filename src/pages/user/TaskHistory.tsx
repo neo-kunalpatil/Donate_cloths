@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { listMyTasks } from '../../services/blanketRunService';
+import { subscribeMyTasks } from '../../services/blanketRunService';
 import { formatDate, formatItemLabel } from '../../lib/format';
 import { StatusBadge } from '../../components/StatusBadge';
 import { EmptyState, ErrorBanner, LoadingSkeleton } from '../../components/States';
@@ -11,23 +11,31 @@ export function TaskHistory() {
   const [tasks, setTasks] = useState<VolunteerTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  const load = useCallback(async () => {
-    if (!activeActor) return;
-    try {
-      setError('');
-      const all = await listMyTasks(activeActor.uid);
-      setTasks(all.filter((t) => ['COMPLETED', 'CANCELLED', 'FAILED'].includes(t.status)));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load task history.');
-    } finally {
-      setLoading(false);
-    }
-  }, [activeActor]);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!activeActor) return;
+    setLoading(true);
+    setError('');
+    const unsub = subscribeMyTasks(
+      activeActor.uid,
+      (all) => {
+        setTasks(
+          all.filter((t) =>
+            ['COMPLETED', 'CANCELLED', 'FAILED', 'DELIVERED'].includes(t.status)
+          )
+        );
+        setLoading(false);
+      },
+      (err) => {
+        setError(err.message || 'Unable to load task history.');
+        setLoading(false);
+      }
+    );
+    return () => unsub();
+  }, [activeActor, retryKey]);
+
+  const load = () => setRetryKey((k) => k + 1);
 
   return (
     <div className="space-y-6">

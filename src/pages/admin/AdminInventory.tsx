@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
-import { availableStock, listInventory, listInventoryTransactions } from '../../services/blanketRunService';
+import { useEffect, useState } from 'react';
+import {
+  availableStock,
+  subscribeInventory,
+  subscribeInventoryTransactions,
+} from '../../services/blanketRunService';
 import { formatDateTime, formatItemLabel } from '../../lib/format';
 import { MEDIA } from '../../lib/media';
 import { MediaImage } from '../../components/MediaImage';
@@ -11,23 +15,45 @@ export function AdminInventory() {
   const [transactions, setTransactions] = useState<InventoryTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  const load = useCallback(async () => {
-    try {
-      setError('');
-      const [inv, txs] = await Promise.all([listInventory(), listInventoryTransactions()]);
-      setItems(inv);
-      setTransactions(txs);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load inventory.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    setLoading(true);
+    setError('');
+    let invLoaded = false;
+    let txLoaded = false;
+    const markDone = () => {
+      if (invLoaded && txLoaded) setLoading(false);
+    };
+    const unsubInv = subscribeInventory(
+      (data) => {
+        setItems(data);
+        invLoaded = true;
+        markDone();
+      },
+      (err) => {
+        setError(err.message || 'Unable to load inventory.');
+        setLoading(false);
+      }
+    );
+    const unsubTx = subscribeInventoryTransactions(
+      (data) => {
+        setTransactions(data);
+        txLoaded = true;
+        markDone();
+      },
+      (err) => {
+        setError(err.message || 'Unable to load inventory transactions.');
+        setLoading(false);
+      }
+    );
+    return () => {
+      unsubInv();
+      unsubTx();
+    };
+  }, [retryKey]);
+
+  const load = () => setRetryKey((k) => k + 1);
 
   const blanket = items.find((i) => i.itemType === 'BLANKET');
   const jacket = items.find((i) => i.itemType === 'JACKET');

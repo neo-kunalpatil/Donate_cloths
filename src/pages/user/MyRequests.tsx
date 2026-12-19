@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
-import { cancelShelterRequest, listRequests } from '../../services/blanketRunService';
+import { cancelShelterRequest, subscribeRequests } from '../../services/blanketRunService';
 import { formatDate, formatItemLabel } from '../../lib/format';
 import { MEDIA } from '../../lib/media';
 import { MediaImage } from '../../components/MediaImage';
@@ -16,24 +16,29 @@ export function MyRequests() {
   const [requests, setRequests] = useState<ShelterRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [retryKey, setRetryKey] = useState(0);
   const [cancelTarget, setCancelTarget] = useState<ShelterRequest | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    if (!activeActor) return;
-    try {
-      setError('');
-      setRequests(await listRequests(activeActor));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load requests.');
-    } finally {
-      setLoading(false);
-    }
-  }, [activeActor]);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!activeActor) return;
+    setLoading(true);
+    setError('');
+    const unsub = subscribeRequests(
+      activeActor,
+      (data) => {
+        setRequests(data);
+        setLoading(false);
+      },
+      (err) => {
+        setError(err.message || 'Unable to load requests.');
+        setLoading(false);
+      }
+    );
+    return () => unsub();
+  }, [activeActor, retryKey]);
+
+  const load = () => setRetryKey((k) => k + 1);
 
   const handleCancel = async () => {
     if (!activeActor || !cancelTarget) return;
@@ -42,7 +47,6 @@ export function MyRequests() {
       await cancelShelterRequest(activeActor, cancelTarget.requestId);
       toast.success('Request cancelled.');
       setCancelTarget(null);
-      await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Cancellation failed.');
     } finally {

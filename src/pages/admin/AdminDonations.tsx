@@ -1,36 +1,59 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Award, Download, Eye, Loader2, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import {
   approveDonation,
+  assignTask,
   cancelDonation,
-  listDonations,
+  computeVolunteerDirectory,
+  publishTaskToOpenPool,
   rejectDonation,
+  subscribeAllTasks,
+  subscribeDonations,
+  subscribeVolunteers,
 } from '../../services/blanketRunService';
+import {
+  downloadCertificatePdf,
+  generateCertificateForDonation,
+  subscribeCertificates,
+} from '../../services/certificateApi';
 import { formatDate, formatItemLabel, shortId } from '../../lib/format';
 import { MEDIA } from '../../lib/media';
 import { CANCELLATION_REASONS, DONATION_REJECTION_REASONS } from '../../lib/validation';
 import { MediaImage } from '../../components/MediaImage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { ActionModal } from '../../components/ActionModal';
+import {
+  CertificatePreviewModal,
+  type CertificateViewData,
+} from '../../components/CertificatePreviewModal';
 import { EmptyState, ErrorBanner, LoadingSkeleton } from '../../components/States';
 import { DonationTimeline } from '../../components/DonationTimeline';
-import type { Donation } from '../../types';
+import type { CertificateRecord, Donation, UserProfile, VolunteerTask } from '../../types';
 
 const FILTERS = ['ALL', 'PENDING', 'APPROVED', 'PICKUP_ASSIGNED', 'PICKED_UP', 'COLLECTED', 'REJECTED', 'CANCELLED'];
 
 export function AdminDonations() {
   const { activeActor } = useAuth();
   const [donations, setDonations] = useState<Donation[]>([]);
+  const [volunteers, setVolunteers] = useState<UserProfile[]>([]);
+  const [tasks, setTasks] = useState<VolunteerTask[]>([]);
+  const [certificates, setCertificates] = useState<CertificateRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [retryKey, setRetryKey] = useState(0);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [certBusyId, setCertBusyId] = useState<string | null>(null);
+  const [previewCert, setPreviewCert] = useState<CertificateViewData | null>(null);
   const [selected, setSelected] = useState<Donation | null>(null);
   const [rejectTarget, setRejectTarget] = useState<Donation | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Donation | null>(null);
+  const [assignTarget, setAssignTarget] = useState<Donation | null>(null);
+  const [assignVolId, setAssignVolId] = useState('');
+  const [assignInstructions, setAssignInstructions] = useState('');
 
   const [rejectReasonKey, setRejectReasonKey] = useState<string>(DONATION_REJECTION_REASONS[0]);
   const [rejectExplanation, setRejectExplanation] = useState('');
@@ -38,21 +61,74 @@ export function AdminDonations() {
   const [cancelNote, setCancelNote] = useState('');
   const [modalError, setModalError] = useState('');
 
-  const load = useCallback(async () => {
-    if (!activeActor) return;
-    try {
-      setError('');
-      setDonations(await listDonations(activeActor));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load donations.');
-    } finally {
-      setLoading(false);
-    }
-  }, [activeActor]);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!activeActor) return;
+    setLoading(true);
+    setError('');
+    const unsubDon = subscribeDonations(
+      activeActor,
+      (data) => {
+        setDonations(data);
+        setLoading(false);
+      },
+      (err) => {
+        setError(err.message || 'Failed to load donations.');
+        setLoading(false);
+      }
+    );
+    const unsubVol = subscribeVolunteers(setVolunteers, () => undefined);
+    const unsubTasks = subscribeAllTasks(setTasks, () => undefined);
+    const unsubCerts = subscribeCertificates(activeActor, setCertificates, () => undefined);
+    return () => {
+      unsubDon();
+      unsubVol();
+      unsubTasks();
+      unsubCerts();
+    };
+  }, [activeActor, retryKey]);
+
+  const certByDonation = useMemo(() => {
+    const map = new Map<string, CertificateRecord>();
+    certificates.forEach((c) => map.set(c.donationId, c));
+    return map;
+  }, [certificates]);
+
+  const handleGenerateCertificate = async (donationId: string) => {
+    setCertBusyId(donationId);
+    try {
+      const { certificate, alreadyIssued } = await generateCertificateForDonation(donationId);
+      setPreviewCert(certificate);
+      toast.success(alreadyIssued ? 'Certificate loaded.' : 'Certificate issued successfully.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to generate certificate.');
+    } finally {
+      setCertBusyId(null);
+    }
+  };
+
+  const handleDownloadCertificate = async (certificateId: string) => {
+    setCertBusyId(certificateId);
+    try {
+      await downloadCertificatePdf(certificateId);
+      toast.success('Certificate PDF downloaded.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to download certificate PDF.');
+    } finally {
+      setCertBusyId(null);
+    }
+  };
+
+  const load = () => setRetryKey((k) => k + 1);
+
+  const volunteerDirectory = useMemo(
+    () => computeVolunteerDirectory(volunteers, tasks),
+    [volunteers, tasks]
+  );
+
+  const eligibleVolunteers = useMemo(
+    () => volunteerDirectory.filter((v) => v.status === 'Available'),
+    [volunteerDirectory]
+  );
 
   const filtered = useMemo(() => {
     return donations.filter((d) => {
@@ -69,14 +145,67 @@ export function AdminDonations() {
     });
   }, [donations, search, statusFilter]);
 
+  const openAssign = (don: Donation) => {
+    setModalError('');
+    setAssignVolId(don.assignedVolunteerId || eligibleVolunteers[0]?.profile.uid || '');
+    const linkedTask = tasks.find((t) => t.taskId === don.taskId);
+    setAssignInstructions(linkedTask?.assignmentInstructions || don.pickupInstructions || '');
+    setAssignTarget(don);
+  };
+
+  const handleAssignSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeActor || !assignTarget?.taskId) return;
+    const vol = volunteers.find((v) => v.uid === assignVolId);
+    if (!vol) {
+      setModalError('Please select an available volunteer.');
+      return;
+    }
+    setModalError('');
+    setBusyId(assignTarget.donationId);
+    try {
+      await assignTask(
+        activeActor,
+        assignTarget.taskId,
+        { uid: vol.uid, fullName: vol.fullName },
+        assignInstructions
+      );
+      toast.success(`Assigned pickup task to ${vol.fullName}.`);
+      setAssignTarget(null);
+      setSelected(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not assign volunteer.';
+      setModalError(msg);
+      toast.error(msg);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handlePublishOpen = async (don: Donation) => {
+    if (!activeActor || !don.taskId) return;
+    setBusyId(don.donationId);
+    try {
+      await publishTaskToOpenPool(activeActor, don.taskId);
+      toast.success('Pickup task published for available volunteers to claim.');
+      setAssignTarget(null);
+      setSelected(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not publish pickup task.';
+      setModalError(msg);
+      toast.error(msg);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleApprove = async (don: Donation) => {
     if (!activeActor) return;
     setBusyId(don.donationId);
     try {
       await approveDonation(activeActor, don.donationId);
-      toast.success(`Approved ${don.donorName}'s donation and created pickup task.`);
+      toast.success(`Approved ${don.donorName}'s donation. You can now assign a volunteer.`);
       setSelected(null);
-      await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not approve donation.');
     } finally {
@@ -99,7 +228,6 @@ export function AdminDonations() {
       toast.success('Donation rejected.');
       setRejectTarget(null);
       setRejectExplanation('');
-      await load();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not reject donation.';
       setModalError(msg);
@@ -118,7 +246,6 @@ export function AdminDonations() {
       toast.success(`Donation cancelled (${cancelReasonKey}).`);
       setCancelTarget(null);
       setCancelNote('');
-      await load();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not cancel donation.';
       setModalError(msg);
@@ -267,6 +394,16 @@ export function AdminDonations() {
                             </button>
                           </>
                         )}
+                        {['APPROVED', 'PICKUP_ASSIGNED'].includes(d.status) && d.taskId && (
+                          <button
+                            type="button"
+                            disabled={busyId === d.donationId}
+                            onClick={() => openAssign(d)}
+                            className="rounded-lg bg-[#7C3AED] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                          >
+                            {d.status === 'APPROVED' ? 'Assign Volunteer' : 'Reassign'}
+                          </button>
+                        )}
                         {['APPROVED', 'PICKUP_ASSIGNED'].includes(d.status) && (
                           <button
                             type="button"
@@ -387,6 +524,86 @@ export function AdminDonations() {
                 >
                   Approve &amp; Queue Pickup
                 </button>
+              </div>
+            )}
+            {['APPROVED', 'PICKUP_ASSIGNED'].includes(selected.status) && selected.taskId && (
+              <div className="flex justify-end gap-2.5 border-t border-[#F1F5F9] pt-4">
+                <button
+                  type="button"
+                  disabled={busyId === selected.donationId}
+                  onClick={() => openAssign(selected)}
+                  className="rounded-xl bg-[#7C3AED] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#6D28D9]"
+                >
+                  {selected.status === 'APPROVED' ? 'Assign Volunteer' : 'Reassign Volunteer'}
+                </button>
+              </div>
+            )}
+
+            {selected.status === 'COLLECTED' && selected.collectedQuantity > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                {(() => {
+                  const cert = certByDonation.get(selected.donationId);
+                  if (cert) {
+                    return (
+                      <>
+                        <div className="flex items-center gap-2">
+                          <Award className="h-4 w-4 text-[#B8923E]" />
+                          <div>
+                            <p className="text-xs font-extrabold text-[#15803D]">
+                              Certificate Issued
+                            </p>
+                            <p className="font-mono text-[10px] text-[#64748B]">
+                              {cert.certificateId}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewCert(cert)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-bold text-[#0F172A] hover:bg-[#F1F5F9]"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            View
+                          </button>
+                          <button
+                            type="button"
+                            disabled={certBusyId === cert.certificateId}
+                            onClick={() => handleDownloadCertificate(cert.certificateId)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#0F1D3A] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#1C315E] disabled:opacity-60"
+                          >
+                            {certBusyId === cert.certificateId ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Download className="h-3.5 w-3.5" />
+                            )}
+                            PDF
+                          </button>
+                        </div>
+                      </>
+                    );
+                  }
+                  return (
+                    <>
+                      <p className="text-xs font-semibold text-[#475569]">
+                        No certificate generated yet for this completed donation.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={certBusyId === selected.donationId}
+                        onClick={() => handleGenerateCertificate(selected.donationId)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F1D3A] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1C315E] disabled:opacity-60"
+                      >
+                        {certBusyId === selected.donationId ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Award className="h-3.5 w-3.5" />
+                        )}
+                        Generate Certificate
+                      </button>
+                    </>
+                  );
+                })()}
               </div>
             )}
           </div>
@@ -534,6 +751,114 @@ export function AdminDonations() {
           </form>
         )}
       </ActionModal>
+
+      {/* Assign / Reassign Volunteer Modal */}
+      <ActionModal
+        open={Boolean(assignTarget)}
+        title={
+          assignTarget?.assignedVolunteerId
+            ? `Reassign Pickup Volunteer · ${assignTarget.donorName}`
+            : `Assign Pickup Volunteer · ${assignTarget?.donorName || ''}`
+        }
+        subtitle={assignTarget ? `Donation ID: ${assignTarget.donationId}` : ''}
+        onClose={() => setAssignTarget(null)}
+      >
+        {assignTarget && (
+          <form onSubmit={handleAssignSubmit} className="space-y-4">
+            <div className="rounded-xl bg-[#F8FAFC] p-3.5 text-xs">
+              <p className="font-bold text-[#64748B]">Pickup Summary</p>
+              <p className="mt-0.5 font-extrabold text-[#0F172A]">
+                {assignTarget.submittedQuantity}{' '}
+                {formatItemLabel(assignTarget.itemType, assignTarget.submittedQuantity)} ·{' '}
+                {assignTarget.pickupArea}
+              </p>
+              <p className="mt-1 text-[#475569]">{assignTarget.pickupAddress}</p>
+            </div>
+
+            {eligibleVolunteers.length === 0 && (
+              <p className="rounded-xl border border-[#FED7AA] bg-[#FFF7ED] px-3.5 py-2.5 text-xs font-bold text-[#9A3412]">
+                No volunteers are currently Available. Publish this pickup task so the next free volunteer can claim it.
+              </p>
+            )}
+
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A]">
+                Select Volunteer <span className="text-[#DC2626]">*</span>
+              </label>
+              <select
+                value={assignVolId}
+                onChange={(e) => setAssignVolId(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm font-medium focus:border-[#1D5BF5] focus:outline-none"
+              >
+                <option value="">Choose available volunteer...</option>
+                {volunteerDirectory.map((v) => {
+                  const isCurrent = v.profile.uid === assignTarget.assignedVolunteerId;
+                  const disabled = v.status !== 'Available' && !isCurrent;
+                  return (
+                    <option key={v.profile.uid} value={v.profile.uid} disabled={disabled}>
+                      {v.profile.fullName} · {v.status}
+                      {v.serviceArea ? ` · ${v.serviceArea}` : ''} · {v.completedTaskCount} completed
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#0F172A]">
+                Pickup Instructions <span className="text-[#94A3B8]">(optional)</span>
+              </label>
+              <textarea
+                rows={3}
+                maxLength={300}
+                value={assignInstructions}
+                onChange={(e) => setAssignInstructions(e.target.value)}
+                placeholder="Call ahead, gate access, preferred pickup slot..."
+                className="mt-1 w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm font-medium focus:border-[#1D5BF5] focus:outline-none"
+              />
+            </div>
+
+            {modalError && (
+              <p className="rounded-xl bg-[#FEE2E2] px-3.5 py-2 text-xs font-bold text-[#B91C1C]">
+                {modalError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <button
+                type="button"
+                disabled={busyId === assignTarget.donationId}
+                onClick={() => handlePublishOpen(assignTarget)}
+                className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2 text-xs font-bold text-[#1D4ED8] hover:bg-[#DBEAFE] disabled:opacity-50"
+              >
+                Publish for Volunteers to Claim
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAssignTarget(null)}
+                  className="rounded-xl border border-[#CBD5E1] px-4 py-2 text-xs font-bold text-[#334155]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyId === assignTarget.donationId || !assignVolId}
+                  className="rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                >
+                  {busyId === assignTarget.donationId ? 'Assigning...' : 'Confirm Assignment'}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </ActionModal>
+
+      <CertificatePreviewModal
+        open={Boolean(previewCert)}
+        certificate={previewCert}
+        onClose={() => setPreviewCert(null)}
+      />
     </div>
   );
 }

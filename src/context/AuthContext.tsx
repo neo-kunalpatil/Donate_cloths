@@ -70,6 +70,17 @@ export interface EmailRegisterInput extends CompleteProfileInput {
   password: string;
 }
 
+export interface AdminRegisterInput {
+  fullName: string;
+  organizationName: string;
+  email: string;
+  phone: string;
+  organizationAddress: string;
+  city: string;
+  password: string;
+  invitationCodeHint?: string;
+}
+
 export interface AuthActionError extends Error {
   code?: string;
   isPasswordLoginDisabled?: boolean;
@@ -98,6 +109,7 @@ interface AuthContextValue {
     expectedRole?: UserRole
   ) => Promise<SignInEmailResult>;
   registerWithEmail: (input: EmailRegisterInput) => Promise<void>;
+  registerAdminRequest: (input: AdminRegisterInput) => Promise<void>;
   logout: () => Promise<void>;
   completeProfileSetup: (input: CompleteProfileInput) => Promise<void>;
   updateOwnProfile: (input: {
@@ -110,6 +122,7 @@ interface AuthContextValue {
     pinCode?: string;
     organizationName?: string;
     contactPerson?: string;
+    manualUnavailable?: boolean;
   }) => Promise<void>;
 }
 
@@ -317,13 +330,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const loaded = await loadOrBootstrapProfile(user);
 
         if (!loaded) {
+          let pendingErrorMessage =
+            'No profile record found for this account. Please register or contact the NGO administrator.';
+          if (expectedRole === 'ngo_admin') {
+            try {
+              const reqSnap = await getDoc(doc(db, 'admin_requests', user.uid));
+              if (reqSnap.exists()) {
+                const status = (reqSnap.data() as { status?: string }).status;
+                if (status === 'PENDING') {
+                  pendingErrorMessage =
+                    'Your admin account request is pending approval by an authorized administrator.';
+                } else if (status === 'REJECTED') {
+                  pendingErrorMessage =
+                    'Your admin account request was declined by an administrator.';
+                }
+              }
+            } catch {
+              // Fall back to generic message if request doc cannot be read
+            }
+          }
           await signOut(auth);
           setFirebaseUser(null);
           setProfile(null);
           setNeedsProfileSetup(false);
-          throw new Error(
-            'No profile record found for this account. Please register or contact the NGO administrator.'
-          );
+          throw new Error(pendingErrorMessage);
         }
 
         if (expectedRole === 'ngo_admin' && loaded.role !== 'ngo_admin') {
@@ -419,6 +449,56 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const registerAdminRequest = useCallback(async (input: AdminRegisterInput): Promise<void> => {
+    suppressAutoProfileRef.current = true;
+    let createdUser: User | null = null;
+
+    try {
+      const normalizedEmail = input.email.trim().toLowerCase();
+      const cred = await createUserWithEmailAndPassword(auth, normalizedEmail, input.password);
+      createdUser = cred.user;
+
+      await updateAuthProfile(createdUser, {
+        displayName: input.fullName.trim(),
+      }).catch(() => undefined);
+
+      const reqRef = doc(db, 'admin_requests', createdUser.uid);
+      await setDoc(reqRef, {
+        requestId: createdUser.uid,
+        uid: createdUser.uid,
+        fullName: input.fullName.trim(),
+        organizationName: input.organizationName.trim(),
+        email: (createdUser.email || normalizedEmail).toLowerCase(),
+        phone: input.phone.trim(),
+        organizationAddress: input.organizationAddress.trim(),
+        city: input.city.trim(),
+        invitationCodeHint: (input.invitationCodeHint || '').trim().slice(0, 64),
+        status: 'PENDING',
+        reviewNote: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      // Sign out cleanly; admin access is strictly granted only after an existing verified admin approves.
+      await signOut(auth);
+      setFirebaseUser(null);
+      setProfile(null);
+      setNeedsProfileSetup(false);
+    } catch (err) {
+      if (createdUser) {
+        await deleteUser(createdUser).catch(async () => {
+          await signOut(auth).catch(() => undefined);
+        });
+        setFirebaseUser(null);
+        setProfile(null);
+        setNeedsProfileSetup(false);
+      }
+      throw makeAuthError(err);
+    } finally {
+      suppressAutoProfileRef.current = false;
+    }
+  }, []);
+
   const logout = useCallback(async () => {
     setPreviewActorKey('admin');
     setPendingRole(null);
@@ -481,11 +561,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       pinCode?: string;
       organizationName?: string;
       contactPerson?: string;
+      manualUnavailable?: boolean;
     }) => {
       if (!firebaseUser || !profile) throw new Error('Not signed in.');
       const userRef = doc(db, 'users', firebaseUser.uid);
       try {
-        await updateDoc(userRef, {
+        const payload: Record<string, unknown> = {
           fullName: input.fullName.trim(),
           phone: input.phone.trim(),
           shelterName: profile.role === 'shelter' ? (input.shelterName || '').trim() : '',
@@ -496,7 +577,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           organizationName: (input.organizationName ?? profile.organizationName ?? '').trim(),
           contactPerson: (input.contactPerson ?? profile.contactPerson ?? '').trim(),
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (typeof input.manualUnavailable === 'boolean') {
+          payload.manualUnavailable = input.manualUnavailable;
+        }
+        await updateDoc(userRef, payload);
         const fresh = await getDoc(userRef);
         setProfile(fresh.data() as UserProfile);
       } catch (err) {
@@ -548,6 +633,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithGoogle,
       signInWithEmail,
       registerWithEmail,
+      registerAdminRequest,
       logout,
       completeProfileSetup,
       updateOwnProfile,
@@ -564,6 +650,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithGoogle,
       signInWithEmail,
       registerWithEmail,
+      registerAdminRequest,
       logout,
       completeProfileSetup,
       updateOwnProfile,

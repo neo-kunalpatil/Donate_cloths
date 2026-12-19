@@ -3,9 +3,9 @@ import { Bell, ChevronDown, LogOut, Menu, User as UserIcon, CheckCheck, Repeat }
 import { useNavigate } from 'react-router-dom';
 import { useAuth, type PreviewActorKey } from '../context/AuthContext';
 import {
-  listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
+  subscribeNotifications,
 } from '../services/blanketRunService';
 import { formatDateTime } from '../lib/format';
 import type { NotificationItem } from '../types';
@@ -52,21 +52,9 @@ export function DashboardHeader({
       setNotifications([]);
       return;
     }
-    let active = true;
-    const load = async () => {
-      try {
-        const items = await listNotifications(activeActor.uid);
-        if (active) setNotifications(items);
-      } catch {
-        // Ignore transient notification load issues
-      }
-    };
-    void load();
-    const timer = window.setInterval(load, 25000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
+    return subscribeNotifications(activeActor, (items) => {
+      setNotifications(items);
+    });
   }, [activeActor]);
 
   useEffect(() => {
@@ -91,7 +79,7 @@ export function DashboardHeader({
   const handleMarkAll = async () => {
     if (!activeActor) return;
     try {
-      await markAllNotificationsRead(activeActor.uid);
+      await markAllNotificationsRead(activeActor.uid, activeActor.role);
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
       toast.success('All notifications marked read.');
     } catch {

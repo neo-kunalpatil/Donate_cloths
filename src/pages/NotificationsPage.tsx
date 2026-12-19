@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bell, CheckCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import {
-  listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
+  subscribeNotifications,
 } from '../services/blanketRunService';
 import { formatDateTime } from '../lib/format';
 import { EmptyState, ErrorBanner, LoadingSkeleton } from '../components/States';
@@ -16,28 +16,32 @@ export function NotificationsPage() {
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  const load = useCallback(async () => {
-    if (!activeActor) return;
-    try {
-      setError('');
-      setItems(await listNotifications(activeActor.uid));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load notifications.');
-    } finally {
-      setLoading(false);
-    }
-  }, [activeActor]);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!activeActor) return;
+    setLoading(true);
+    setError('');
+    const unsub = subscribeNotifications(
+      activeActor,
+      (data) => {
+        setItems(data);
+        setLoading(false);
+      },
+      (err) => {
+        setError(err.message || 'Unable to load notifications.');
+        setLoading(false);
+      }
+    );
+    return () => unsub();
+  }, [activeActor, retryKey]);
+
+  const load = () => setRetryKey((k) => k + 1);
 
   const handleMarkAll = async () => {
     if (!activeActor) return;
     try {
-      await markAllNotificationsRead(activeActor.uid);
-      setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      await markAllNotificationsRead(activeActor.uid, activeActor.role);
       toast.success('All notifications marked read.');
     } catch {
       toast.error('Failed to update notifications.');
@@ -47,7 +51,6 @@ export function NotificationsPage() {
   const handleRead = async (id: string) => {
     try {
       await markNotificationRead(id);
-      setItems((prev) => prev.map((n) => (n.notificationId === id ? { ...n, isRead: true } : n)));
     } catch {
       toast.error('Could not mark notification as read.');
     }

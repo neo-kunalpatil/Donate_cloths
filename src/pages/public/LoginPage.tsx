@@ -102,6 +102,7 @@ export function LoginPage({ defaultMode = 'login' }: LoginPageProps) {
     signInWithGoogle,
     signInWithEmail,
     registerWithEmail,
+    registerAdminRequest,
     setPendingRole,
   } = useAuth();
   const navigate = useNavigate();
@@ -110,12 +111,9 @@ export function LoginPage({ defaultMode = 'login' }: LoginPageProps) {
   const initialRole = parseRole(searchParams.get('role'));
   const paramMode = searchParams.get('mode');
   const registeredSuccess = searchParams.get('registered') === '1';
+  const adminRequestSubmitted = searchParams.get('adminRequest') === '1';
   const initialMode: 'login' | 'register' =
-    initialRole === 'ngo_admin'
-      ? 'login'
-      : paramMode === 'register' || paramMode === 'login'
-      ? paramMode
-      : defaultMode;
+    paramMode === 'register' || paramMode === 'login' ? paramMode : defaultMode;
 
   const [selectedRole, setSelectedRole] = useState<UserRole>(initialRole);
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
@@ -153,17 +151,17 @@ export function LoginPage({ defaultMode = 'login' }: LoginPageProps) {
   const [beneficiaryCount, setBeneficiaryCount] = useState('');
   const [additionalInfo, setAdditionalInfo] = useState('');
 
+  // Admin registration request fields
+  const [organizationAddress, setOrganizationAddress] = useState('');
+  const [invitationCode, setInvitationCode] = useState('');
+
   const showDemoControls = isDevDemoEnvironment();
 
   useEffect(() => {
     const r = parseRole(searchParams.get('role'));
     setSelectedRole(r);
-    if (r === 'ngo_admin') {
-      setMode('login');
-    } else {
-      const m = searchParams.get('mode');
-      if (m === 'register' || m === 'login') setMode(m);
-    }
+    const m = searchParams.get('mode');
+    if (m === 'register' || m === 'login') setMode(m);
     const emailParam = searchParams.get('email');
     if (emailParam) setEmail(emailParam);
   }, [searchParams]);
@@ -183,7 +181,7 @@ export function LoginPage({ defaultMode = 'login' }: LoginPageProps) {
   }
 
   const isAdmin = selectedRole === 'ngo_admin';
-  const effectiveMode = isAdmin ? 'login' : mode;
+  const effectiveMode = mode;
   const activeTab = ROLE_TABS.find((t) => t.role === selectedRole) ?? ROLE_TABS[0];
   const needsOrgName =
     selectedRole === 'donor' && donorCategory !== 'Individual' && donorCategory !== 'Family';
@@ -192,13 +190,10 @@ export function LoginPage({ defaultMode = 'login' }: LoginPageProps) {
     setSelectedRole(role);
     setError('');
     setShowFirebaseEnableHint(false);
-    const nextMode = role === 'ngo_admin' ? 'login' : mode;
-    if (role === 'ngo_admin') setMode('login');
-    setSearchParams({ role, mode: nextMode }, { replace: true });
+    setSearchParams({ role, mode }, { replace: true });
   };
 
   const switchMode = (next: 'login' | 'register') => {
-    if (isAdmin && next === 'register') return;
     setMode(next);
     setError('');
     setShowFirebaseEnableHint(false);
@@ -209,10 +204,8 @@ export function LoginPage({ defaultMode = 'login' }: LoginPageProps) {
     const creds = DEMO_CREDENTIALS[selectedRole];
     setError('');
     setShowFirebaseEnableHint(false);
-    if (!isAdmin) {
-      setMode('login');
-      setSearchParams({ role: selectedRole, mode: 'login' }, { replace: true });
-    }
+    setMode('login');
+    setSearchParams({ role: selectedRole, mode: 'login' }, { replace: true });
     setEmail(creds.email);
     setPassword(creds.password);
     toast.info(`Filled demo ${activeTab.label} credentials. Click Login to sign in.`);
@@ -338,12 +331,54 @@ export function LoginPage({ defaultMode = 'login' }: LoginPageProps) {
         setError('Please enter a valid 6-digit PIN code.');
         return;
       }
+    } else if (selectedRole === 'ngo_admin') {
+      if (fullName.trim().length < 2) {
+        setError('Please enter your full name.');
+        return;
+      }
+      if (organizationName.trim().length < 2) {
+        setError('Please enter your NGO or organization name.');
+        return;
+      }
+      if (organizationAddress.trim().length < 5) {
+        setError('Please enter the complete organization address.');
+        return;
+      }
+      if (city.trim().length < 2) {
+        setError('Please enter your city.');
+        return;
+      }
     }
 
     setBusy(true);
     try {
-      const publicRole = selectedRole as PublicUserRole;
       const registeredEmail = email.trim().toLowerCase();
+      if (selectedRole === 'ngo_admin') {
+        await registerAdminRequest({
+          fullName,
+          organizationName,
+          email: registeredEmail,
+          phone,
+          organizationAddress,
+          city,
+          password,
+          invitationCodeHint: invitationCode,
+        });
+        toast.success(
+          'Your admin access request has been submitted for approval by an authorized administrator.'
+        );
+        setPassword('');
+        setConfirmPassword('');
+        setInvitationCode('');
+        setMode('login');
+        setSearchParams(
+          { role: 'ngo_admin', mode: 'login', adminRequest: '1', email: registeredEmail },
+          { replace: true }
+        );
+        return;
+      }
+
+      const publicRole = selectedRole as PublicUserRole;
       await registerWithEmail({
         email: registeredEmail,
         password,
@@ -469,14 +504,18 @@ export function LoginPage({ defaultMode = 'login' }: LoginPageProps) {
             <div>
               <h2 className="font-display text-2xl font-extrabold tracking-tight text-[#0F172A] sm:text-3xl">
                 {isAdmin
-                  ? 'NGO Admin Login'
+                  ? effectiveMode === 'register'
+                    ? 'Request Admin Access'
+                    : 'NGO Admin Login'
                   : effectiveMode === 'register'
                   ? `Register as ${activeTab.label}`
                   : `${activeTab.label} Login`}
               </h2>
               <p className="mt-1.5 text-sm font-medium text-[#64748B]">
                 {isAdmin
-                  ? 'Sign in with your authorized coordinator account. Public admin registration is disabled.'
+                  ? effectiveMode === 'register'
+                    ? 'Submit an official coordinator request. An existing verified admin must approve it before sign-in is enabled.'
+                    : 'Sign in with your authorized coordinator account or request access below.'
                   : effectiveMode === 'register'
                   ? 'Create your account below or continue with Google.'
                   : 'Welcome back. Sign in to open your Blanket Run dashboard.'}
@@ -495,12 +534,22 @@ export function LoginPage({ defaultMode = 'login' }: LoginPageProps) {
             )}
           </div>
 
-          {registeredSuccess && effectiveMode === 'login' && (
+          {registeredSuccess && effectiveMode === 'login' && !isAdmin && (
             <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-[#BBF7D0] bg-[#ECFDF5] px-4 py-3 text-xs font-bold text-[#166534]">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#16A34A]" />
               <span>
                 Registration complete! Enter your password below to log in to your new{' '}
                 {activeTab.label} account.
+              </span>
+            </div>
+          )}
+
+          {adminRequestSubmitted && effectiveMode === 'login' && isAdmin && (
+            <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-[#BBF7D0] bg-[#ECFDF5] px-4 py-3 text-xs font-bold text-[#166534]">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#16A34A]" />
+              <span>
+                Your admin access request has been submitted for approval by an authorized
+                administrator. You will be able to sign in after approval.
               </span>
             </div>
           )}
@@ -880,10 +929,99 @@ export function LoginPage({ defaultMode = 'login' }: LoginPageProps) {
               </div>
             )}
 
+            {effectiveMode === 'register' && selectedRole === 'ngo_admin' && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="auth-a-name" className="block text-xs font-bold text-[#0F172A]">
+                    Full Name <span className="text-[#DC2626]">*</span>
+                  </label>
+                  <input
+                    id="auth-a-name"
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Priya Sharma"
+                    className="mt-1 w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm font-medium focus:border-[#1D5BF5] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="auth-a-org" className="block text-xs font-bold text-[#0F172A]">
+                    NGO / Organization Name <span className="text-[#DC2626]">*</span>
+                  </label>
+                  <input
+                    id="auth-a-org"
+                    type="text"
+                    required
+                    value={organizationName}
+                    onChange={(e) => setOrganizationName(e.target.value)}
+                    placeholder="Blanket Run Foundation"
+                    className="mt-1 w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm font-medium focus:border-[#1D5BF5] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="auth-a-phone" className="block text-xs font-bold text-[#0F172A]">
+                    Mobile Number <span className="text-[#DC2626]">*</span>
+                  </label>
+                  <input
+                    id="auth-a-phone"
+                    type="tel"
+                    required
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="9823012345"
+                    className="mt-1 w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm font-medium focus:border-[#1D5BF5] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="auth-a-city" className="block text-xs font-bold text-[#0F172A]">
+                    City <span className="text-[#DC2626]">*</span>
+                  </label>
+                  <input
+                    id="auth-a-city"
+                    type="text"
+                    required
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    placeholder="Pune"
+                    className="mt-1 w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm font-medium focus:border-[#1D5BF5] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="auth-a-addr" className="block text-xs font-bold text-[#0F172A]">
+                    Organization Address <span className="text-[#DC2626]">*</span>
+                  </label>
+                  <input
+                    id="auth-a-addr"
+                    type="text"
+                    required
+                    value={organizationAddress}
+                    onChange={(e) => setOrganizationAddress(e.target.value)}
+                    placeholder="22 Relief Plaza, Shivajinagar"
+                    className="mt-1 w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm font-medium focus:border-[#1D5BF5] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="auth-a-code" className="block text-xs font-bold text-[#0F172A]">
+                    Admin Invitation Code <span className="text-[#94A3B8]">(optional reference for review)</span>
+                  </label>
+                  <input
+                    id="auth-a-code"
+                    type="text"
+                    maxLength={64}
+                    value={invitationCode}
+                    onChange={(e) => setInvitationCode(e.target.value)}
+                    placeholder="Optional code provided by your NGO coordinator"
+                    className="mt-1 w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm font-medium focus:border-[#1D5BF5] focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
             {/* Email & Password Fields */}
             <div>
               <label htmlFor="auth-email" className="block text-xs font-bold text-[#0F172A]">
-                {isAdmin ? 'Admin Email Address' : 'Email Address'}{' '}
+                {isAdmin ? 'Official Email Address' : 'Email Address'}{' '}
                 <span className="text-[#DC2626]">*</span>
               </label>
               <input
@@ -893,7 +1031,7 @@ export function LoginPage({ defaultMode = 'login' }: LoginPageProps) {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder={isAdmin ? 'admin@blanketrun.demo' : 'you@example.com'}
+                placeholder={isAdmin ? 'coordinator@organization.org' : 'you@example.com'}
                 className="mt-1 w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm font-medium focus:border-[#1D5BF5] focus:outline-none"
               />
             </div>
@@ -968,48 +1106,52 @@ export function LoginPage({ defaultMode = 'login' }: LoginPageProps) {
             >
               {busy
                 ? effectiveMode === 'register'
-                  ? 'Creating Account...'
+                  ? isAdmin
+                    ? 'Submitting Request...'
+                    : 'Creating Account...'
                   : 'Signing In...'
                 : isAdmin
-                ? 'Admin Login'
+                ? effectiveMode === 'register'
+                  ? 'Submit Admin Request'
+                  : 'Admin Login'
                 : effectiveMode === 'register'
                 ? `Register as ${activeTab.label}`
                 : `Login as ${activeTab.label}`}
             </button>
           </form>
 
-          {!isAdmin ? (
-            <p className="mt-5 text-center text-sm font-medium text-[#64748B]">
-              {effectiveMode === 'register' ? (
-                <>
-                  Already have an account?{' '}
-                  <button
-                    type="button"
-                    onClick={() => switchMode('login')}
-                    className="font-extrabold text-[#1D5BF5] hover:underline"
-                  >
-                    Login
-                  </button>
-                </>
-              ) : (
-                <>
-                  Don&apos;t have an account?{' '}
-                  <button
-                    type="button"
-                    onClick={() => switchMode('register')}
-                    className="font-extrabold text-[#1D5BF5] hover:underline"
-                  >
-                    Register
-                  </button>
-                </>
-              )}
-            </p>
-          ) : (
-            <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-[#DBEAFE] bg-[#EFF6FF] p-3.5 text-xs text-[#1E3A8A]">
+          <p className="mt-5 text-center text-sm font-medium text-[#64748B]">
+            {effectiveMode === 'register' ? (
+              <>
+                Already have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => switchMode('login')}
+                  className="font-extrabold text-[#1D5BF5] hover:underline"
+                >
+                  Login
+                </button>
+              </>
+            ) : (
+              <>
+                {isAdmin ? 'Need NGO Admin access?' : "Don't have an account?"}{' '}
+                <button
+                  type="button"
+                  onClick={() => switchMode('register')}
+                  className="font-extrabold text-[#1D5BF5] hover:underline"
+                >
+                  {isAdmin ? 'Request Access' : 'Register'}
+                </button>
+              </>
+            )}
+          </p>
+
+          {isAdmin && (
+            <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-[#DBEAFE] bg-[#EFF6FF] p-3.5 text-xs text-[#1E3A8A]">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#1D5BF5]" />
               <p className="font-medium">
-                Admin access is strictly restricted to verified, authorized NGO Admin accounts.
-                Google sign-in verifies admin permissions before granting access.
+                Admin access requires approval from an existing verified NGO Admin. Submitting a
+                request does not grant administrator privileges automatically.
               </p>
             </div>
           )}

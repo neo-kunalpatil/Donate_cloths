@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowRight, Gift, Truck, Home as HomeIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
-  listAvailableTasks,
-  listDonations,
-  listMyTasks,
-  listRequests,
+  subscribeAvailableTasks,
+  subscribeDonations,
+  subscribeMyTasks,
+  subscribeRequests,
 } from '../../services/blanketRunService';
 import { formatDate, formatItemLabel } from '../../lib/format';
 import { MEDIA } from '../../lib/media';
@@ -23,35 +23,70 @@ export function UserOverview() {
   const [myTasks, setMyTasks] = useState<VolunteerTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [retryKey, setRetryKey] = useState(0);
 
   const role = activeActor?.role || 'donor';
 
-  const load = useCallback(async () => {
-    if (!activeActor) return;
-    try {
-      setError('');
-      if (role === 'donor') {
-        setDonations(await listDonations(activeActor));
-      } else if (role === 'volunteer') {
-        const [avail, mine] = await Promise.all([
-          listAvailableTasks(),
-          listMyTasks(activeActor.uid),
-        ]);
-        setAvailTasks(avail);
-        setMyTasks(mine);
-      } else if (role === 'shelter') {
-        setRequests(await listRequests(activeActor));
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load dashboard.');
-    } finally {
-      setLoading(false);
-    }
-  }, [activeActor, role]);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!activeActor) return;
+    setLoading(true);
+    setError('');
+    const onErr = (err: Error) => {
+      setError(err.message || 'Could not load dashboard.');
+      setLoading(false);
+    };
+
+    if (role === 'donor') {
+      const unsub = subscribeDonations(
+        activeActor,
+        (data) => {
+          setDonations(data);
+          setLoading(false);
+        },
+        onErr
+      );
+      return () => unsub();
+    }
+    if (role === 'volunteer') {
+      let availDone = false;
+      let mineDone = false;
+      const done = () => {
+        if (availDone && mineDone) setLoading(false);
+      };
+      const u1 = subscribeAvailableTasks((data) => {
+        setAvailTasks(data);
+        availDone = true;
+        done();
+      }, onErr);
+      const u2 = subscribeMyTasks(
+        activeActor.uid,
+        (data) => {
+          setMyTasks(data);
+          mineDone = true;
+          done();
+        },
+        onErr
+      );
+      return () => {
+        u1();
+        u2();
+      };
+    }
+    if (role === 'shelter') {
+      const unsub = subscribeRequests(
+        activeActor,
+        (data) => {
+          setRequests(data);
+          setLoading(false);
+        },
+        onErr
+      );
+      return () => unsub();
+    }
+    setLoading(false);
+  }, [activeActor, role, retryKey]);
+
+  const load = () => setRetryKey((k) => k + 1);
 
   const firstName = activeActor?.fullName?.split(' ')[0] || 'Friend';
 
@@ -177,13 +212,13 @@ export function UserOverview() {
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
               <p className="text-sm font-semibold text-[#64748B]">My Active Tasks</p>
               <p className="mt-2 font-display text-3xl font-extrabold tabular-nums text-[#D97706]">
-                {myTasks.filter((t) => ['ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'PICKED_UP', 'DELIVERED'].includes(t.status)).length}
+                {myTasks.filter((t) => ['ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'PICKED_UP'].includes(t.status)).length}
               </p>
             </div>
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
               <p className="text-sm font-semibold text-[#64748B]">Completed Tasks</p>
               <p className="mt-2 font-display text-3xl font-extrabold tabular-nums text-[#16A34A]">
-                {myTasks.filter((t) => t.status === 'COMPLETED').length}
+                {myTasks.filter((t) => t.status === 'COMPLETED' || t.status === 'DELIVERED').length}
               </p>
             </div>
           </>

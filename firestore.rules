@@ -82,7 +82,8 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'fullName', 'email', 'phone', 'role', 'shelterName', 'shelterAddress', 'isActive', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'uid', 'fullName', 'email', 'phone', 'role', 'shelterName', 'shelterAddress', 'isActive',
-          'donorCategory', 'organizationName', 'city', 'state', 'pinCode',
+          'manualUnavailable', 'donorCategory', 'organizationName', 'organizationAddress',
+          'city', 'state', 'pinCode',
           'volunteerPreference', 'transportation', 'availability',
           'shelterCategory', 'contactPerson', 'beneficiaryCount', 'additionalInfo',
           'createdAt', 'updatedAt'
@@ -138,7 +139,7 @@ service cloud.firestore {
           'pickupArea', 'pickupAddress', 'contactPhone', 'preferredPickupDate', 'notes',
           'blanketType', 'jacketSize', 'contactPersonName', 'houseNumber', 'streetArea', 'landmark',
           'city', 'state', 'pinCode', 'preferredPickupTime', 'pickupInstructions', 'cleanConfirmed',
-          'status', 'rejectionReason', 'assignedVolunteerId', 'assignedVolunteerName', 'taskId',
+          'status', 'rejectionReason', 'assignedVolunteerId', 'assignedVolunteerName', 'taskId', 'certificateId',
           'createdAt', 'updatedAt', 'collectedAt'
         ])
         && isValidId(data.donationId)
@@ -202,7 +203,7 @@ service cloud.firestore {
           'pickupAddress', 'destinationAddress', 'contactPhone', 'counterpartyName',
           'status', 'issueReason', 'issueCategory', 'assignmentInstructions',
           'collectionCondition', 'pickupNotes', 'handoverNotes', 'receiverName', 'deliveryNotes', 'quantityDiffReason',
-          'assignedAt', 'startedAt', 'completedAt', 'createdAt', 'updatedAt'
+          'assignedAt', 'startedAt', 'transportCompletedAt', 'completedAt', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.taskId)
         && data.taskType in ['PICKUP', 'DELIVERY']
@@ -231,9 +232,10 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'distributionId', 'shelterRequestId', 'volunteerTaskId', 'shelterId', 'shelterName',
           'volunteerId', 'volunteerName', 'itemType', 'allocatedQuantity', 'dispatchedQuantity',
-          'receivedQuantity', 'returnedQuantity', 'lostQuantity', 'status', 'deliveryNotes', 'confirmationNotes',
+          'volunteerDeliveredQuantity', 'receivedQuantity', 'returnedQuantity', 'lostQuantity',
+          'status', 'deliveryAddress', 'deliveryInstructions', 'deliveryNotes', 'confirmationNotes',
           'receiverName', 'receivedCondition', 'discrepancyReason',
-          'dispatchedAt', 'deliveredAt', 'confirmedAt', 'createdAt', 'updatedAt'
+          'assignedAt', 'acceptedAt', 'dispatchedAt', 'deliveredAt', 'confirmedAt', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.distributionId)
         && isValidId(data.shelterRequestId)
@@ -248,11 +250,54 @@ service cloud.firestore {
         && isNonNegInt(data.receivedQuantity)
         && isNonNegInt(data.returnedQuantity)
         && isNonNegInt(data.lostQuantity)
-        && data.status in ['ALLOCATED', 'IN_TRANSIT', 'AWAITING_CONFIRMATION', 'DISCREPANCY', 'COMPLETED', 'CANCELLED']
+        && data.status in ['AWAITING_VOLUNTEER_ASSIGNMENT', 'VOLUNTEER_ASSIGNED', 'ACCEPTED', 'ALLOCATED', 'IN_TRANSIT', 'AWAITING_CONFIRMATION', 'DISCREPANCY', 'COMPLETED', 'CANCELLED']
         && isBoundedStr(data.deliveryNotes, 0, 400)
         && isBoundedStr(data.confirmationNotes, 0, 400)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRequest(data) {
+      return data.keys().hasAll(['requestId', 'uid', 'fullName', 'organizationName', 'email', 'phone', 'organizationAddress', 'city', 'invitationCodeHint', 'status', 'reviewNote', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['requestId', 'uid', 'fullName', 'organizationName', 'email', 'phone', 'organizationAddress', 'city', 'invitationCodeHint', 'status', 'reviewNote', 'createdAt', 'updatedAt'])
+        && isValidId(data.requestId)
+        && isValidId(data.uid)
+        && isBoundedStr(data.fullName, 2, 100)
+        && isBoundedStr(data.organizationName, 2, 120)
+        && isBoundedStr(data.email, 3, 160)
+        && isBoundedStr(data.phone, 7, 32)
+        && isBoundedStr(data.organizationAddress, 5, 240)
+        && isBoundedStr(data.city, 2, 100)
+        && isBoundedStr(data.invitationCodeHint, 0, 64)
+        && data.status in ['PENDING', 'APPROVED', 'REJECTED']
+        && isBoundedStr(data.reviewNote, 0, 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCertificate(data) {
+      return data.keys().hasAll([
+          'certificateId', 'donorId', 'donationId', 'donorName', 'itemType',
+          'donationCategory', 'actualQuantity', 'organizationName',
+          'issuedDate', 'status', 'templateVersion', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'certificateId', 'donorId', 'donationId', 'donorName', 'itemType',
+          'donationCategory', 'actualQuantity', 'organizationName',
+          'issuedDate', 'status', 'templateVersion', 'createdAt'
+        ])
+        && isValidId(data.certificateId)
+        && isValidId(data.donorId)
+        && isValidId(data.donationId)
+        && isBoundedStr(data.donorName, 2, 100)
+        && isValidItemType(data.itemType)
+        && isBoundedStr(data.donationCategory, 2, 64)
+        && data.actualQuantity is int && data.actualQuantity > 0 && data.actualQuantity <= 10000
+        && isBoundedStr(data.organizationName, 2, 120)
+        && isBoundedStr(data.issuedDate, 4, 32)
+        && data.status == 'ISSUED'
+        && isBoundedStr(data.templateVersion, 1, 16)
+        && data.createdAt is timestamp;
     }
 
     function isValidNotification(data) {
@@ -321,8 +366,8 @@ service cloud.firestore {
             && incoming().role == existing().role
             && incoming().isActive == existing().isActive
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'fullName', 'phone', 'shelterName', 'shelterAddress',
-              'donorCategory', 'organizationName', 'city', 'state', 'pinCode',
+              'fullName', 'phone', 'shelterName', 'shelterAddress', 'manualUnavailable',
+              'donorCategory', 'organizationName', 'organizationAddress', 'city', 'state', 'pinCode',
               'volunteerPreference', 'transportation', 'availability',
               'shelterCategory', 'contactPerson', 'beneficiaryCount', 'additionalInfo',
               'updatedAt'
@@ -418,6 +463,17 @@ service cloud.firestore {
             incoming().assignedVolunteerId == request.auth.uid &&
             incoming().status in ['PICKUP_ASSIGNED', 'PICKED_UP', 'COLLECTED', 'APPROVED'] &&
             incoming().diff(existing()).affectedKeys().hasOnly(['assignedVolunteerId', 'assignedVolunteerName', 'status', 'collectedQuantity', 'collectedAt', 'updatedAt'])
+          ) ||
+          (
+            existing().status == 'COLLECTED' &&
+            existing().collectedQuantity > 0 &&
+            (!('certificateId' in existing()) || existing().certificateId == '') &&
+            isBoundedStr(incoming().certificateId, 1, 128) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['certificateId', 'updatedAt']) &&
+            (
+              (isDonor() && existing().donorId == request.auth.uid) ||
+              (isVolunteer() && existing().assignedVolunteerId == request.auth.uid)
+            )
           )
         );
       allow delete: if false;
@@ -523,7 +579,7 @@ service cloud.firestore {
                  'status', 'actualQuantity', 'issueReason', 'issueCategory',
                  'collectionCondition', 'pickupNotes', 'handoverNotes',
                  'receiverName', 'deliveryNotes', 'quantityDiffReason',
-                 'startedAt', 'completedAt', 'updatedAt'
+                 'startedAt', 'transportCompletedAt', 'completedAt', 'updatedAt'
                ]))
             )
           )
@@ -559,8 +615,8 @@ service cloud.firestore {
             isVolunteer() &&
             (existing().volunteerId == '' || existing().volunteerId == request.auth.uid) &&
             incoming().volunteerId == request.auth.uid &&
-            incoming().status in ['ALLOCATED', 'IN_TRANSIT', 'AWAITING_CONFIRMATION'] &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['volunteerId', 'volunteerName', 'dispatchedQuantity', 'status', 'deliveryNotes', 'dispatchedAt', 'deliveredAt', 'updatedAt'])
+            incoming().status in ['ALLOCATED', 'AWAITING_VOLUNTEER_ASSIGNMENT', 'VOLUNTEER_ASSIGNED', 'ACCEPTED', 'IN_TRANSIT', 'AWAITING_CONFIRMATION'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['volunteerId', 'volunteerName', 'dispatchedQuantity', 'volunteerDeliveredQuantity', 'receiverName', 'status', 'deliveryNotes', 'assignedAt', 'acceptedAt', 'dispatchedAt', 'deliveredAt', 'updatedAt'])
           ) ||
           (
             isShelter() &&
@@ -626,6 +682,53 @@ service cloud.firestore {
         && incoming().seeded is bool
         && incoming().updatedAt == request.time;
       allow list, delete: if false;
+    }
+
+    // 12. Approval-based NGO Admin Registration Requests (never auto-grants admin role)
+    match /admin_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (requestId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(requestId) && isValidAdminRequest(incoming())
+        && requestId == request.auth.uid
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().status == 'PENDING'
+        && incoming().reviewNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(requestId) && isValidAdminRequest(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().status in ['APPROVED', 'REJECTED'];
+      allow delete: if false;
+    }
+
+    // 13. Immutable Donor Appreciation Certificates (1 per COLLECTED donation, UUID v4)
+    match /certificates/{certificateId} {
+      allow get: if isSignedIn() && isValidId(certificateId) && (
+        isAdmin() || existing().donorId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.donorId == request.auth.uid
+      );
+      allow create: if isSignedIn() && isValidId(certificateId) && isValidCertificate(incoming())
+        && incoming().certificateId == certificateId
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/donations/$(incoming().donationId))
+        && get(/databases/$(database)/documents/donations/$(incoming().donationId)).data.status == 'COLLECTED'
+        && get(/databases/$(database)/documents/donations/$(incoming().donationId)).data.collectedQuantity > 0
+        && get(/databases/$(database)/documents/donations/$(incoming().donationId)).data.donorId == incoming().donorId
+        && get(/databases/$(database)/documents/donations/$(incoming().donationId)).data.donorName == incoming().donorName
+        && get(/databases/$(database)/documents/donations/$(incoming().donationId)).data.itemType == incoming().itemType
+        && get(/databases/$(database)/documents/donations/$(incoming().donationId)).data.collectedQuantity == incoming().actualQuantity
+        && (
+          isAdmin() ||
+          (isDonor() && get(/databases/$(database)/documents/donations/$(incoming().donationId)).data.donorId == request.auth.uid) ||
+          (isVolunteer() && get(/databases/$(database)/documents/donations/$(incoming().donationId)).data.assignedVolunteerId == request.auth.uid)
+        );
+      allow update, delete: if false;
     }
   }
 }

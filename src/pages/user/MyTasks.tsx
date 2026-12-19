@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Info, MapPin, Phone } from 'lucide-react';
@@ -7,10 +7,10 @@ import {
   acceptTask,
   confirmPickup,
   confirmWarehouseHandover,
-  listMyTasks,
   markDelivered,
   reportTaskIssue,
   startTask,
+  subscribeMyTasks,
 } from '../../services/blanketRunService';
 import { formatItemLabel } from '../../lib/format';
 import { MEDIA } from '../../lib/media';
@@ -26,6 +26,7 @@ export function MyTasks() {
   const [tasks, setTasks] = useState<VolunteerTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [retryKey, setRetryKey] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const [pickupDialog, setPickupDialog] = useState<VolunteerTask | null>(null);
@@ -55,22 +56,29 @@ export function MyTasks() {
 
   const [modalError, setModalError] = useState('');
 
-  const load = useCallback(async () => {
-    if (!activeActor) return;
-    try {
-      setError('');
-      const all = await listMyTasks(activeActor.uid);
-      setTasks(all.filter((t) => !['COMPLETED', 'CANCELLED', 'FAILED'].includes(t.status)));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load your tasks.');
-    } finally {
-      setLoading(false);
-    }
-  }, [activeActor]);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!activeActor) return;
+    setLoading(true);
+    setError('');
+    const unsub = subscribeMyTasks(
+      activeActor.uid,
+      (all) => {
+        setTasks(
+          all.filter(
+            (t) => !['COMPLETED', 'CANCELLED', 'FAILED', 'DELIVERED'].includes(t.status)
+          )
+        );
+        setLoading(false);
+      },
+      (err) => {
+        setError(err.message || 'Unable to load your tasks.');
+        setLoading(false);
+      }
+    );
+    return () => unsub();
+  }, [activeActor, retryKey]);
+
+  const load = () => setRetryKey((k) => k + 1);
 
   const runAction = async (
     taskId: string,
@@ -83,7 +91,6 @@ export function MyTasks() {
       await fn();
       toast.success(okMsg);
       onDone?.();
-      await load();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Action failed.';
       setModalError(msg);
@@ -185,6 +192,7 @@ export function MyTasks() {
                   <div>
                     <p className="font-mono text-[11px] font-bold uppercase text-[#64748B]">
                       Task ID: {t.taskId}
+                      {t.distributionId ? ` · Distribution ID: ${t.distributionId}` : ''}
                     </p>
                     <h3 className="font-display text-xl font-extrabold text-[#0F172A]">
                       {t.taskType === 'PICKUP' ? 'Pickup' : 'Delivery'} · {t.assignedQuantity}{' '}
@@ -255,7 +263,7 @@ export function MyTasks() {
                     }
                     className="rounded-xl bg-[#1D5BF5] px-4 py-2 text-xs font-bold text-white hover:bg-[#1D4ED8]"
                   >
-                    Accept Task
+                    {t.taskType === 'DELIVERY' ? 'Accept Delivery Task' : 'Accept Task'}
                   </button>
                 )}
 
@@ -275,7 +283,7 @@ export function MyTasks() {
                     }
                     className="rounded-xl bg-[#1D5BF5] px-4 py-2 text-xs font-bold text-white hover:bg-[#1D4ED8]"
                   >
-                    {t.taskType === 'PICKUP' ? 'Start Pickup' : 'Start Delivery (Dispatch)'}
+                    {t.taskType === 'PICKUP' ? 'Start Pickup' : 'Start Delivery'}
                   </button>
                 )}
 
@@ -286,7 +294,7 @@ export function MyTasks() {
                     onClick={() => openPickup(t)}
                     className="rounded-xl bg-[#16A34A] px-4 py-2 text-xs font-bold text-white hover:bg-[#15803D]"
                   >
-                    Confirm Pickup
+                    Confirm Collected Items
                   </button>
                 )}
 
@@ -308,7 +316,7 @@ export function MyTasks() {
                     onClick={() => openDeliver(t)}
                     className="rounded-xl bg-[#16A34A] px-4 py-2 text-xs font-bold text-white hover:bg-[#15803D]"
                   >
-                    Confirm Delivery
+                    Mark as Delivered
                   </button>
                 )}
 
@@ -627,7 +635,7 @@ export function MyTasks() {
                     receiverName,
                     quantityDiffReason: qty !== deliverDialog.assignedQuantity ? deliveryDiffReason : '',
                   }),
-                'Marked delivered! Waiting for shelter receipt confirmation.',
+                'Marked as delivered! You are now Available for your next task.',
                 () => setDeliverDialog(null)
               );
             }}

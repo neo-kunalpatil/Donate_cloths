@@ -26,7 +26,13 @@ const STATUS_STYLES: Record<string, string> = {
   NORMAL: 'bg-[#F1F5F9] text-[#475569]',
   GOOD: 'bg-[#DBEAFE] text-[#1D4ED8]',
   ALLOCATED: 'bg-[#F1F5F9] text-[#334155]',
+  AWAITING_VOLUNTEER_ASSIGNMENT: 'bg-[#E0E7FF] text-[#3730A3]',
+  VOLUNTEER_ASSIGNED: 'bg-[#DBEAFE] text-[#1D4ED8]',
   REQUESTED: 'bg-[#E0E7FF] text-[#3730A3]',
+  Available: 'bg-[#DCFCE7] text-[#15803D]',
+  Assigned: 'bg-[#DBEAFE] text-[#1D4ED8]',
+  Busy: 'bg-[#FEF3C7] text-[#B45309]',
+  Unavailable: 'bg-[#F1F5F9] text-[#64748B]',
 };
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {

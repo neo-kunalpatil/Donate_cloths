@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Box,
@@ -10,6 +10,7 @@ import {
   Layers,
   Megaphone,
   Plus,
+  ShieldCheck,
   Truck,
   Users,
   Zap,
@@ -18,13 +19,16 @@ import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import {
+  approveAdminRequest,
   availableStock,
-  listActivityLogs,
-  listAllTasks,
-  listDistributions,
-  listDonations,
-  listInventory,
-  listRequests,
+  rejectAdminRequest,
+  subscribeActivityLogs,
+  subscribeAdminRequests,
+  subscribeAllTasks,
+  subscribeDistributions,
+  subscribeDonations,
+  subscribeInventory,
+  subscribeRequests,
 } from '../../services/blanketRunService';
 import { seedDemoWorkspace } from '../../services/seedService';
 import { formatDateTime, formatItemLabel } from '../../lib/format';
@@ -34,6 +38,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { ErrorBanner, LoadingSkeleton } from '../../components/States';
 import type {
   ActivityLog,
+  AdminRegistrationRequest,
   Distribution,
   Donation,
   InventoryItem,
@@ -49,42 +54,64 @@ export function AdminOverview() {
   const [tasks, setTasks] = useState<VolunteerTask[]>([]);
   const [distributions, setDistributions] = useState<Distribution[]>([]);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
+  const [adminRequests, setAdminRequests] = useState<AdminRegistrationRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [seeding, setSeeding] = useState(false);
-
-  const loadData = useCallback(async () => {
-    if (!activeActor) return;
-    try {
-      setError('');
-      const [inv, don, req, tsk, dist, act] = await Promise.all([
-        listInventory(),
-        listDonations(activeActor),
-        listRequests(activeActor),
-        listAllTasks(),
-        listDistributions(activeActor),
-        listActivityLogs(),
-      ]);
-      setInventory(inv);
-      setDonations(don);
-      setRequests(req);
-      setTasks(tsk);
-      setDistributions(dist);
-      setLogs(act);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load dashboard overview.');
-    } finally {
-      setLoading(false);
-    }
-  }, [activeActor]);
+  const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
-    void loadData();
-    const timer = window.setInterval(() => {
-      void loadData();
-    }, 25000);
-    return () => window.clearInterval(timer);
-  }, [loadData]);
+    if (!activeActor) return;
+    setError('');
+    setLoading(true);
+    let readyCount = 0;
+    const markReady = () => {
+      readyCount += 1;
+      if (readyCount >= 6) setLoading(false);
+    };
+    const onErr = (err: Error) => {
+      setError(err.message || 'Unable to load dashboard overview.');
+      setLoading(false);
+    };
+
+    const unsubs = [
+      subscribeInventory((d) => {
+        setInventory(d);
+        markReady();
+      }, onErr),
+      subscribeDonations(activeActor, (d) => {
+        setDonations(d);
+        markReady();
+      }, onErr),
+      subscribeRequests(activeActor, (d) => {
+        setRequests(d);
+        markReady();
+      }, onErr),
+      subscribeAllTasks((d) => {
+        setTasks(d);
+        markReady();
+      }, onErr),
+      subscribeDistributions(activeActor, (d) => {
+        setDistributions(d);
+        markReady();
+      }, onErr),
+      subscribeActivityLogs((d) => {
+        setLogs(d);
+        markReady();
+      }, onErr),
+      subscribeAdminRequests(
+        (d) => setAdminRequests(d),
+        () => undefined
+      ),
+    ];
+
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [activeActor, retryKey]);
+
+  const loadData = () => setRetryKey((k) => k + 1);
 
   const handleSeed = async () => {
     if (!activeActor) return;
@@ -96,11 +123,36 @@ export function AdminOverview() {
       } else {
         toast.info('Sample data was already loaded.');
       }
-      await loadData();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to load sample data.');
     } finally {
       setSeeding(false);
+    }
+  };
+
+  const handleApproveAdmin = async (req: AdminRegistrationRequest) => {
+    if (!activeActor) return;
+    setReviewBusyId(req.requestId);
+    try {
+      await approveAdminRequest(activeActor, req.requestId);
+      toast.success(`Approved admin access for ${req.fullName}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to approve admin request.');
+    } finally {
+      setReviewBusyId(null);
+    }
+  };
+
+  const handleRejectAdmin = async (req: AdminRegistrationRequest) => {
+    if (!activeActor) return;
+    setReviewBusyId(req.requestId);
+    try {
+      await rejectAdminRequest(activeActor, req.requestId);
+      toast.success(`Declined admin access request for ${req.fullName}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to reject admin request.');
+    } finally {
+      setReviewBusyId(null);
     }
   };
 
@@ -111,8 +163,9 @@ export function AdminOverview() {
   const pendingRequests = requests.filter((r) => r.status === 'PENDING').length;
   const completedDeliveries = distributions.filter((d) => d.status === 'COMPLETED').length;
   const activeTasks = tasks.filter((t) =>
-    ['AVAILABLE', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'PICKED_UP', 'DELIVERED'].includes(t.status)
+    ['AVAILABLE', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'PICKED_UP'].includes(t.status)
   );
+  const pendingAdminRequests = adminRequests.filter((r) => r.status === 'PENDING');
 
   if (loading) {
     return (
@@ -201,6 +254,62 @@ export function AdminOverview() {
           </p>
         </div>
       </section>
+
+      {/* Pending Admin Access Requests (visible only when requests await approval) */}
+      {pendingAdminRequests.length > 0 && (
+        <section className="overflow-hidden rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF]/60 p-5 shadow-sm">
+          <div className="mb-3 flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1D5BF5] text-white">
+              <ShieldCheck className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="font-display text-base font-extrabold text-[#0F172A]">
+                Pending Admin Access Requests ({pendingAdminRequests.length})
+              </h2>
+              <p className="text-xs font-medium text-[#475569]">
+                Review and authorize new NGO administrator accounts before they can sign in.
+              </p>
+            </div>
+          </div>
+          <div className="divide-y divide-[#DBEAFE] rounded-xl border border-[#DBEAFE] bg-white">
+            {pendingAdminRequests.map((req) => (
+              <div
+                key={req.requestId}
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold text-[#0F172A]">
+                    {req.fullName}{' '}
+                    <span className="font-semibold text-[#64748B]">· {req.organizationName}</span>
+                  </p>
+                  <p className="text-xs font-medium text-[#475569]">
+                    {req.email} · {req.phone} · {req.city}
+                    {req.invitationCodeHint ? ` · Code: ${req.invitationCodeHint}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={reviewBusyId === req.requestId}
+                    onClick={() => handleApproveAdmin(req)}
+                    className="rounded-lg bg-[#16A34A] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#15803D] disabled:opacity-50"
+                  >
+                    Approve Admin
+                  </button>
+                  <button
+                    type="button"
+                    disabled={reviewBusyId === req.requestId}
+                    onClick={() => handleRejectAdmin(req)}
+                    className="rounded-lg bg-[#FEE2E2] px-3 py-1.5 text-xs font-bold text-[#B91C1C] hover:bg-[#FECACA] disabled:opacity-50"
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Side-by-side Tables: Recent Donations & Shelter Requests */}
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">

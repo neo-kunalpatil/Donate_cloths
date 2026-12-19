@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { MapPin } from 'lucide-react';
+import { AlertCircle, MapPin } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { claimTask, listAvailableTasks } from '../../services/blanketRunService';
+import {
+  claimTask,
+  subscribeAvailableTasks,
+  subscribeMyTasks,
+  VOLUNTEER_ACTIVE_STATUSES,
+} from '../../services/blanketRunService';
 import { formatDate, formatItemLabel } from '../../lib/format';
 import { MEDIA } from '../../lib/media';
 import { MediaImage } from '../../components/MediaImage';
@@ -12,30 +17,47 @@ import { EmptyState, ErrorBanner, LoadingSkeleton } from '../../components/State
 import type { VolunteerTask } from '../../types';
 
 export function AvailableTasks() {
-  const { activeActor } = useAuth();
+  const { activeActor, profile } = useAuth();
   const navigate = useNavigate();
   const [tasks, setTasks] = useState<VolunteerTask[]>([]);
+  const [myTasks, setMyTasks] = useState<VolunteerTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [retryKey, setRetryKey] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setError('');
-      setTasks(await listAvailableTasks());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load available tasks.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    setLoading(true);
+    setError('');
+    const unsubAvail = subscribeAvailableTasks(
+      (data) => {
+        setTasks(data);
+        setLoading(false);
+      },
+      (err) => {
+        setError(err.message || 'Unable to load available tasks.');
+        setLoading(false);
+      }
+    );
+    const unsubMine = activeActor
+      ? subscribeMyTasks(activeActor.uid, setMyTasks, () => undefined)
+      : () => undefined;
+    return () => {
+      unsubAvail();
+      unsubMine();
+    };
+  }, [activeActor, retryKey]);
+
+  const load = () => setRetryKey((k) => k + 1);
+
+  const activeTask = myTasks.find((t) =>
+    (VOLUNTEER_ACTIVE_STATUSES as readonly string[]).includes(t.status)
+  );
+  const isUnavailable = Boolean(profile?.manualUnavailable || (profile && !profile.isActive));
+  const claimBlocked = Boolean(activeTask || isUnavailable);
 
   const handleClaim = async (taskId: string) => {
-    if (!activeActor) return;
+    if (!activeActor || claimBlocked) return;
     setBusyId(taskId);
     try {
       await claimTask(activeActor, taskId);
@@ -43,7 +65,6 @@ export function AvailableTasks() {
       navigate('/dashboard/my-tasks');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not claim task.');
-      await load();
     } finally {
       setBusyId(null);
     }
@@ -59,6 +80,32 @@ export function AvailableTasks() {
           Only general neighborhood areas are shown before claiming to protect donor privacy. Exact addresses unlock immediately after assignment.
         </p>
       </div>
+
+      {isUnavailable && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-sm font-bold text-[#92400E]">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>Your account is currently marked Unavailable. Switch to Available in Profile to claim tasks.</span>
+          </div>
+          <Link to="/dashboard/profile" className="rounded-lg bg-[#92400E] px-3 py-1.5 text-xs text-white">
+            Open Profile
+          </Link>
+        </div>
+      )}
+
+      {!isUnavailable && activeTask && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-3 text-sm font-bold text-[#1E3A8A]">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 text-[#1D5BF5]" />
+            <span>
+              You already have an active {activeTask.taskType.toLowerCase()} task ({activeTask.status}). Finish it before claiming another.
+            </span>
+          </div>
+          <Link to="/dashboard/my-tasks" className="rounded-lg bg-[#1D5BF5] px-3 py-1.5 text-xs text-white">
+            Go to My Tasks
+          </Link>
+        </div>
+      )}
 
       {error && <ErrorBanner message={error} onRetry={load} />}
 
@@ -118,7 +165,7 @@ export function AvailableTasks() {
                 </span>
                 <button
                   type="button"
-                  disabled={busyId === t.taskId}
+                  disabled={busyId === t.taskId || claimBlocked}
                   onClick={() => handleClaim(t.taskId)}
                   className="rounded-xl bg-[#1D5BF5] px-4 py-2 text-xs font-bold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
                 >

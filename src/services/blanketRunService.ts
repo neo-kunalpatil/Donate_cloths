@@ -4,6 +4,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   runTransaction,
@@ -12,6 +13,7 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import {
   db,
@@ -20,9 +22,11 @@ import {
 } from '../lib/firebase';
 import { DEFAULT_WAREHOUSE_ADDRESS, DEFAULT_WAREHOUSE_AREA } from '../lib/media';
 import { extractArea, makeId } from '../lib/format';
+import { generateCertificateForDonation } from './certificateApi';
 import type {
   ActorIdentity,
   ActivityLog,
+  AdminRegistrationRequest,
   Distribution,
   Donation,
   InventoryItem,
@@ -34,12 +38,87 @@ import type {
   ShelterRequest,
   UrgencyLevel,
   UserProfile,
+  VolunteerAvailabilityStatus,
+  VolunteerSummary,
   VolunteerTask,
 } from '../types';
+
+export const ADMIN_NOTIFICATION_TARGET = 'NGO_ADMIN';
+
+export const VOLUNTEER_ACTIVE_STATUSES = [
+  'ASSIGNED',
+  'ACCEPTED',
+  'IN_PROGRESS',
+  'PICKED_UP',
+] as const;
 
 export function availableStock(item: InventoryItem | undefined | null): number {
   if (!item) return 0;
   return Math.max(0, item.warehouseQuantity - item.reservedQuantity);
+}
+
+// ==================== VOLUNTEER AVAILABILITY ====================
+export function computeVolunteerDirectory(
+  volunteers: UserProfile[],
+  tasks: VolunteerTask[]
+): VolunteerSummary[] {
+  return volunteers
+    .filter((v) => v.role === 'volunteer')
+    .map((profile) => {
+      const myTasks = tasks.filter((t) => t.volunteerId === profile.uid);
+      const activeTask = myTasks.find((t) =>
+        (VOLUNTEER_ACTIVE_STATUSES as readonly string[]).includes(t.status)
+      );
+      const completedTaskCount = myTasks.filter((t) =>
+        t.status === 'COMPLETED' || t.status === 'DELIVERED'
+      ).length;
+
+      let status: VolunteerAvailabilityStatus = 'Available';
+      if (!profile.isActive || profile.manualUnavailable) {
+        status = 'Unavailable';
+      } else if (activeTask) {
+        status = activeTask.status === 'ASSIGNED' ? 'Assigned' : 'Busy';
+      }
+
+      return {
+        profile,
+        status,
+        activeTaskId: activeTask?.taskId ?? '',
+        activeTaskType: (activeTask?.taskType ?? '') as VolunteerSummary['activeTaskType'],
+        completedTaskCount,
+        serviceArea: profile.city || profile.availability || '',
+      };
+    })
+    .sort((a, b) => {
+      const rank: Record<VolunteerAvailabilityStatus, number> = {
+        Available: 0,
+        Assigned: 1,
+        Busy: 2,
+        Unavailable: 3,
+      };
+      if (rank[a.status] !== rank[b.status]) return rank[a.status] - rank[b.status];
+      return a.profile.fullName.localeCompare(b.profile.fullName);
+    });
+}
+
+async function getActiveTaskForVolunteer(
+  volunteerId: string,
+  excludeTaskId?: string
+): Promise<VolunteerTask | null> {
+  const q = query(
+    collection(db, 'volunteer_tasks'),
+    where('volunteerId', '==', volunteerId),
+    limit(40)
+  );
+  const snap = await getDocs(q);
+  for (const d of snap.docs) {
+    const t = d.data() as VolunteerTask;
+    if (excludeTaskId && t.taskId === excludeTaskId) continue;
+    if ((VOLUNTEER_ACTIVE_STATUSES as readonly string[]).includes(t.status)) {
+      return t;
+    }
+  }
+  return null;
 }
 
 // ==================== INTERNAL HELPERS ====================
@@ -88,23 +167,6 @@ function buildNotification(
       createdAt: serverTimestamp(),
     },
   };
-}
-
-async function getFirstAdminUid(fallbackUid: string): Promise<string> {
-  try {
-    const q = query(
-      collection(db, 'users'),
-      where('role', '==', 'ngo_admin'),
-      limit(1)
-    );
-    const snap = await getDocs(q);
-    if (!snap.empty) {
-      return snap.docs[0].id;
-    }
-  } catch {
-    // Non-admin callers cannot list users; fallback to caller context notification target
-  }
-  return fallbackUid;
 }
 
 // ==================== PUBLIC STATS ====================
@@ -220,7 +282,7 @@ export async function listRequests(actor: ActorIdentity): Promise<ShelterRequest
 export async function listAllTasks(): Promise<VolunteerTask[]> {
   try {
     const snap = await getDocs(
-      query(collection(db, 'volunteer_tasks'), orderBy('createdAt', 'desc'), limit(120))
+      query(collection(db, 'volunteer_tasks'), orderBy('createdAt', 'desc'), limit(150))
     );
     return snap.docs.map((d) => d.data() as VolunteerTask);
   } catch (err) {
@@ -269,11 +331,24 @@ export async function listDistributions(actor: ActorIdentity): Promise<Distribut
   }
 }
 
-export async function listNotifications(userId: string): Promise<NotificationItem[]> {
+export async function listNotifications(
+  userId: string,
+  role?: string
+): Promise<NotificationItem[]> {
   try {
-    const snap = await getDocs(
-      query(collection(db, 'notifications'), where('userId', '==', userId), limit(60))
-    );
+    const q =
+      role === 'ngo_admin'
+        ? query(
+            collection(db, 'notifications'),
+            where('userId', 'in', [userId, ADMIN_NOTIFICATION_TARGET]),
+            limit(60)
+          )
+        : query(
+            collection(db, 'notifications'),
+            where('userId', '==', userId),
+            limit(60)
+          );
+    const snap = await getDocs(q);
     return snap.docs
       .map((d) => d.data() as NotificationItem)
       .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
@@ -296,14 +371,227 @@ export async function listActivityLogs(): Promise<ActivityLog[]> {
 export async function listVolunteers(): Promise<UserProfile[]> {
   try {
     const snap = await getDocs(
-      query(collection(db, 'users'), where('role', '==', 'volunteer'), limit(60))
+      query(collection(db, 'users'), where('role', '==', 'volunteer'), limit(80))
     );
-    return snap.docs
-      .map((d) => d.data() as UserProfile)
-      .filter((u) => u.isActive);
+    return snap.docs.map((d) => d.data() as UserProfile);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'users');
   }
+}
+
+export async function listAdminRequests(): Promise<AdminRegistrationRequest[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'admin_requests'), orderBy('createdAt', 'desc'), limit(50))
+    );
+    return snap.docs.map((d) => d.data() as AdminRegistrationRequest);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'admin_requests');
+  }
+}
+
+// ==================== REAL-TIME SUBSCRIPTIONS ====================
+export function subscribeInventory(
+  onData: (items: InventoryItem[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'inventory'), limit(10));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => d.data() as InventoryItem)),
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeInventoryTransactions(
+  onData: (items: InventoryTransaction[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'inventory_transactions'),
+    orderBy('createdAt', 'desc'),
+    limit(100)
+  );
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => d.data() as InventoryTransaction)),
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeDonations(
+  actor: ActorIdentity,
+  onData: (items: Donation[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q =
+    actor.role === 'ngo_admin'
+      ? query(collection(db, 'donations'), orderBy('createdAt', 'desc'), limit(100))
+      : query(collection(db, 'donations'), where('donorId', '==', actor.uid), limit(100));
+  return onSnapshot(
+    q,
+    (snap) =>
+      onData(
+        snap.docs
+          .map((d) => d.data() as Donation)
+          .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0))
+      ),
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeRequests(
+  actor: ActorIdentity,
+  onData: (items: ShelterRequest[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q =
+    actor.role === 'ngo_admin'
+      ? query(collection(db, 'shelter_requests'), orderBy('createdAt', 'desc'), limit(100))
+      : query(collection(db, 'shelter_requests'), where('shelterId', '==', actor.uid), limit(100));
+  return onSnapshot(
+    q,
+    (snap) =>
+      onData(
+        snap.docs
+          .map((d) => d.data() as ShelterRequest)
+          .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0))
+      ),
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeAllTasks(
+  onData: (items: VolunteerTask[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'volunteer_tasks'), orderBy('createdAt', 'desc'), limit(150));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => d.data() as VolunteerTask)),
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeAvailableTasks(
+  onData: (items: VolunteerTask[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'volunteer_tasks'), where('status', '==', 'AVAILABLE'), limit(60));
+  return onSnapshot(
+    q,
+    (snap) =>
+      onData(
+        snap.docs
+          .map((d) => d.data() as VolunteerTask)
+          .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0))
+      ),
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeMyTasks(
+  volunteerId: string,
+  onData: (items: VolunteerTask[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'volunteer_tasks'),
+    where('volunteerId', '==', volunteerId),
+    limit(80)
+  );
+  return onSnapshot(
+    q,
+    (snap) =>
+      onData(
+        snap.docs
+          .map((d) => d.data() as VolunteerTask)
+          .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0))
+      ),
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeDistributions(
+  actor: ActorIdentity,
+  onData: (items: Distribution[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q =
+    actor.role === 'ngo_admin'
+      ? query(collection(db, 'distributions'), orderBy('createdAt', 'desc'), limit(100))
+      : query(collection(db, 'distributions'), where('shelterId', '==', actor.uid), limit(100));
+  return onSnapshot(
+    q,
+    (snap) =>
+      onData(
+        snap.docs
+          .map((d) => d.data() as Distribution)
+          .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0))
+      ),
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeNotifications(
+  actor: ActorIdentity,
+  onData: (items: NotificationItem[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q =
+    actor.role === 'ngo_admin'
+      ? query(
+          collection(db, 'notifications'),
+          where('userId', 'in', [actor.uid, ADMIN_NOTIFICATION_TARGET]),
+          limit(60)
+        )
+      : query(collection(db, 'notifications'), where('userId', '==', actor.uid), limit(60));
+  return onSnapshot(
+    q,
+    (snap) =>
+      onData(
+        snap.docs
+          .map((d) => d.data() as NotificationItem)
+          .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0))
+      ),
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeActivityLogs(
+  onData: (items: ActivityLog[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'activity_logs'), orderBy('createdAt', 'desc'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => d.data() as ActivityLog)),
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeVolunteers(
+  onData: (items: UserProfile[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'users'), where('role', '==', 'volunteer'), limit(80));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => d.data() as UserProfile)),
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeAdminRequests(
+  onData: (items: AdminRegistrationRequest[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'admin_requests'), orderBy('createdAt', 'desc'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => d.data() as AdminRegistrationRequest)),
+    (err) => onError?.(err)
+  );
 }
 
 // ==================== NOTIFICATIONS ====================
@@ -315,19 +603,25 @@ export async function markNotificationRead(notificationId: string): Promise<void
   }
 }
 
-export async function markAllNotificationsRead(userId: string): Promise<void> {
+export async function markAllNotificationsRead(userId: string, role?: string): Promise<void> {
   try {
-    const snap = await getDocs(
-      query(
-        collection(db, 'notifications'),
-        where('userId', '==', userId),
-        where('isRead', '==', false),
-        limit(50)
-      )
-    );
-    if (snap.empty) return;
+    const q =
+      role === 'ngo_admin'
+        ? query(
+            collection(db, 'notifications'),
+            where('userId', 'in', [userId, ADMIN_NOTIFICATION_TARGET]),
+            limit(100)
+          )
+        : query(
+            collection(db, 'notifications'),
+            where('userId', '==', userId),
+            limit(100)
+          );
+    const snap = await getDocs(q);
+    const unread = snap.docs.filter((d) => d.data().isRead === false);
+    if (unread.length === 0) return;
     const batch = writeBatch(db);
-    snap.docs.forEach((d) => {
+    unread.forEach((d) => {
       batch.update(d.ref, { isRead: true });
     });
     await batch.commit();
@@ -364,7 +658,6 @@ export async function createDonation(
   input: CreateDonationInput
 ): Promise<string> {
   const donationId = makeId('don');
-  const adminUid = await getFirstAdminUid(actor.uid);
   const pickupArea = input.city?.trim() || extractArea(input.pickupAddress);
 
   const batch = writeBatch(db);
@@ -412,7 +705,7 @@ export async function createDonation(
   batch.set(doc(db, 'activity_logs', log.logId), log.data);
 
   const ntf = buildNotification(
-    adminUid,
+    ADMIN_NOTIFICATION_TARGET,
     'New Donation Submitted',
     `${actor.fullName} donated ${input.submittedQuantity} ${input.itemType.toLowerCase()}(s). Review and approve.`,
     'DONATION_PENDING',
@@ -481,7 +774,7 @@ export async function cancelDonation(actor: ActorIdentity, donationId: string): 
 }
 
 export async function approveDonation(admin: ActorIdentity, donationId: string): Promise<string> {
-  const taskId = makeId('tsk');
+  const taskId = `tsk_pkp_${donationId}`;
   try {
     await runTransaction(db, async (tx) => {
       const donRef = doc(db, 'donations', donationId);
@@ -496,7 +789,7 @@ export async function approveDonation(admin: ActorIdentity, donationId: string):
         throw new Error('A pickup task already exists for this donation.');
       }
 
-      // Leave exact address/phone BLANK on AVAILABLE task to protect donor privacy until claimed
+      // Leave exact address/phone BLANK on AVAILABLE task to protect donor privacy until claimed/assigned
       tx.set(doc(db, 'volunteer_tasks', taskId), {
         taskId,
         taskType: 'PICKUP',
@@ -545,6 +838,7 @@ export async function approveDonation(admin: ActorIdentity, donationId: string):
       );
       tx.set(doc(db, 'notifications', ntf.notificationId), ntf.data);
     });
+    await refreshPlatformStats();
     return taskId;
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `donations/${donationId}`);
@@ -619,7 +913,6 @@ export async function createShelterRequest(
   input: CreateRequestInput
 ): Promise<string> {
   const requestId = makeId('req');
-  const adminUid = await getFirstAdminUid(actor.uid);
   const deliveryArea = extractArea(input.deliveryAddress);
 
   const batch = writeBatch(db);
@@ -664,7 +957,7 @@ export async function createShelterRequest(
   batch.set(doc(db, 'activity_logs', log.logId), log.data);
 
   const ntf = buildNotification(
-    adminUid,
+    ADMIN_NOTIFICATION_TARGET,
     'New Shelter Request',
     `${actor.shelterName || actor.fullName} requested ${input.requestedQuantity} ${input.itemType.toLowerCase()}(s).`,
     'REQUEST_PENDING',
@@ -680,6 +973,11 @@ export async function createShelterRequest(
   }
 }
 
+/**
+ * Reserves approved stock atomically WITHOUT deducting physical warehouse stock
+ * and WITHOUT creating the distribution or delivery task yet.
+ * Call `startDistribution()` afterwards to create the distribution + delivery task.
+ */
 export async function approveShelterRequest(
   admin: ActorIdentity,
   requestId: string,
@@ -689,8 +987,6 @@ export async function approveShelterRequest(
   const qty = Math.floor(approvedQuantity);
   if (qty <= 0) throw new Error('Approved quantity must be a positive whole number.');
 
-  const taskId = makeId('tsk');
-  const distributionId = makeId('dist');
   const opKey = `RES_${requestId}`;
 
   try {
@@ -751,55 +1047,9 @@ export async function approveShelterRequest(
         createdAt: serverTimestamp(),
       });
 
-      tx.set(doc(db, 'volunteer_tasks', taskId), {
-        taskId,
-        taskType: 'DELIVERY',
-        volunteerId: '',
-        volunteerName: '',
-        donationId: '',
-        shelterRequestId: requestId,
-        distributionId,
-        itemType: request.itemType,
-        assignedQuantity: qty,
-        actualQuantity: 0,
-        pickupArea: DEFAULT_WAREHOUSE_AREA,
-        destinationArea: request.deliveryArea,
-        pickupAddress: '',
-        destinationAddress: '',
-        contactPhone: '',
-        counterpartyName: request.shelterName,
-        status: 'AVAILABLE',
-        issueReason: '',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      tx.set(doc(db, 'distributions', distributionId), {
-        distributionId,
-        shelterRequestId: requestId,
-        volunteerTaskId: taskId,
-        shelterId: request.shelterId,
-        shelterName: request.shelterName,
-        volunteerId: '',
-        volunteerName: '',
-        itemType: request.itemType,
-        allocatedQuantity: qty,
-        dispatchedQuantity: 0,
-        receivedQuantity: 0,
-        returnedQuantity: 0,
-        lostQuantity: 0,
-        status: 'ALLOCATED',
-        deliveryNotes: '',
-        confirmationNotes: '',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
       tx.update(reqRef, {
         approvedQuantity: qty,
         status: newStatus,
-        taskId,
-        distributionId,
         rejectionReason: '',
         approvalNotes: approvalNotes.trim().slice(0, 300),
         updatedAt: serverTimestamp(),
@@ -810,14 +1060,14 @@ export async function approveShelterRequest(
         newStatus === 'APPROVED' ? 'REQUEST_APPROVED' : 'REQUEST_PARTIALLY_APPROVED',
         'shelter_request',
         requestId,
-        `Reserved ${qty}/${request.requestedQuantity} ${request.itemType.toLowerCase()}(s) for ${request.shelterName}.`
+        `Reserved ${qty}/${request.requestedQuantity} ${request.itemType.toLowerCase()}(s) for ${request.shelterName}. Ready to start distribution.`
       );
       tx.set(doc(db, 'activity_logs', log.logId), log.data);
 
       const ntf = buildNotification(
         request.shelterId,
         newStatus === 'APPROVED' ? 'Request Approved' : 'Request Partially Approved',
-        `Approved ${qty} of ${request.requestedQuantity} ${request.itemType.toLowerCase()}(s). Delivery task queued.`,
+        `Approved ${qty} of ${request.requestedQuantity} ${request.itemType.toLowerCase()}(s). Stock is reserved and distribution will start soon.`,
         'REQUEST_APPROVED',
         requestId
       );
@@ -826,6 +1076,123 @@ export async function approveShelterRequest(
     await refreshPlatformStats();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `shelter_requests/${requestId}`);
+  }
+}
+
+/**
+ * Idempotently creates exactly ONE distribution record + ONE delivery task
+ * linked to an already-approved shelter request.
+ */
+export async function startDistribution(
+  admin: ActorIdentity,
+  requestId: string
+): Promise<{ distributionId: string; taskId: string }> {
+  const distributionId = `dist_${requestId}`;
+  const taskId = `tsk_del_${requestId}`;
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const reqRef = doc(db, 'shelter_requests', requestId);
+      const reqSnap = await tx.get(reqRef);
+      if (!reqSnap.exists()) throw new Error('Shelter request not found.');
+      const request = reqSnap.data() as ShelterRequest;
+
+      if (!['APPROVED', 'PARTIALLY_APPROVED'].includes(request.status)) {
+        throw new Error(`Only approved requests can start distribution (currently ${request.status}).`);
+      }
+      if (request.distributionId) {
+        throw new Error('Distribution has already been started for this request.');
+      }
+
+      const distRef = doc(db, 'distributions', distributionId);
+      const distSnap = await tx.get(distRef);
+      if (distSnap.exists()) {
+        throw new Error('Distribution record already exists for this request.');
+      }
+
+      const taskRef = doc(db, 'volunteer_tasks', taskId);
+      const taskSnap = await tx.get(taskRef);
+      if (taskSnap.exists()) {
+        throw new Error('Delivery task already exists for this request.');
+      }
+
+      // Leave private addresses/phone BLANK on AVAILABLE task until claimed or assigned
+      tx.set(taskRef, {
+        taskId,
+        taskType: 'DELIVERY',
+        volunteerId: '',
+        volunteerName: '',
+        donationId: '',
+        shelterRequestId: requestId,
+        distributionId,
+        itemType: request.itemType,
+        assignedQuantity: request.approvedQuantity,
+        actualQuantity: 0,
+        pickupArea: DEFAULT_WAREHOUSE_AREA,
+        destinationArea: request.deliveryArea,
+        pickupAddress: '',
+        destinationAddress: '',
+        contactPhone: '',
+        counterpartyName: request.shelterName,
+        assignmentInstructions: request.deliveryInstructions || '',
+        status: 'AVAILABLE',
+        issueReason: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.set(distRef, {
+        distributionId,
+        shelterRequestId: requestId,
+        volunteerTaskId: taskId,
+        shelterId: request.shelterId,
+        shelterName: request.shelterName,
+        volunteerId: '',
+        volunteerName: '',
+        itemType: request.itemType,
+        allocatedQuantity: request.approvedQuantity,
+        dispatchedQuantity: 0,
+        volunteerDeliveredQuantity: 0,
+        receivedQuantity: 0,
+        returnedQuantity: 0,
+        lostQuantity: 0,
+        status: 'AWAITING_VOLUNTEER_ASSIGNMENT',
+        deliveryAddress: request.deliveryAddress,
+        deliveryInstructions: request.deliveryInstructions || '',
+        deliveryNotes: '',
+        confirmationNotes: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.update(reqRef, {
+        taskId,
+        distributionId,
+        updatedAt: serverTimestamp(),
+      });
+
+      const log = buildLog(
+        admin,
+        'DISTRIBUTION_STARTED',
+        'distribution',
+        distributionId,
+        `Started distribution for ${request.shelterName} (${request.approvedQuantity} ${request.itemType.toLowerCase()}(s)). Awaiting volunteer assignment.`
+      );
+      tx.set(doc(db, 'activity_logs', log.logId), log.data);
+
+      const ntf = buildNotification(
+        request.shelterId,
+        'Distribution Started',
+        `Your allocation of ${request.approvedQuantity} ${request.itemType.toLowerCase()}(s) is queued for volunteer assignment.`,
+        'DISTRIBUTION_STARTED',
+        distributionId
+      );
+      tx.set(doc(db, 'notifications', ntf.notificationId), ntf.data);
+    });
+
+    return { distributionId, taskId };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `distributions/${distributionId}`);
   }
 }
 
@@ -882,28 +1249,47 @@ export async function cancelShelterRequest(
   const opKey = `RES_REL_${requestId}`;
   try {
     await runTransaction(db, async (tx) => {
+      // Phase 1: Read all required documents before any writes
       const reqRef = doc(db, 'shelter_requests', requestId);
       const reqSnap = await tx.get(reqRef);
       if (!reqSnap.exists()) throw new Error('Shelter request not found.');
       const request = reqSnap.data() as ShelterRequest;
 
+      const isAdminCancel =
+        actor.role === 'ngo_admin' &&
+        ['APPROVED', 'PARTIALLY_APPROVED', 'DELIVERY_ASSIGNED'].includes(request.status);
+
+      const invRef = doc(db, 'inventory', request.itemType);
+      const relTxRef = doc(db, 'inventory_transactions', opKey);
+      const tRef = request.taskId ? doc(db, 'volunteer_tasks', request.taskId) : null;
+
+      const [invSnap, existingRel, tSnap] = isAdminCancel
+        ? await Promise.all([
+            tx.get(invRef),
+            tx.get(relTxRef),
+            tRef ? tx.get(tRef) : Promise.resolve(null),
+          ])
+        : [null, null, null];
+
+      // Phase 2: Validate business rules
       if (actor.role !== 'ngo_admin' && request.shelterId !== actor.uid) {
         throw new Error('You do not have permission to cancel this request.');
       }
+      if (request.status !== 'PENDING' && !isAdminCancel) {
+        throw new Error(`Cannot cancel request in ${request.status} status.`);
+      }
 
+      // Phase 3: Perform all writes
       if (request.status === 'PENDING') {
         tx.update(reqRef, { status: 'CANCELLED', updatedAt: serverTimestamp() });
-      } else if (
-        actor.role === 'ngo_admin' &&
-        ['APPROVED', 'PARTIALLY_APPROVED', 'DELIVERY_ASSIGNED'].includes(request.status)
-      ) {
-        // Release reserved inventory before dispatch
-        const invRef = doc(db, 'inventory', request.itemType);
-        const invSnap = await tx.get(invRef);
-        const relTxRef = doc(db, 'inventory_transactions', opKey);
-        const existingRel = await tx.get(relTxRef);
-
-        if (invSnap.exists() && !existingRel.exists() && request.approvedQuantity > 0) {
+      } else {
+        if (
+          invSnap &&
+          existingRel &&
+          invSnap.exists() &&
+          !existingRel.exists() &&
+          request.approvedQuantity > 0
+        ) {
           const inv = invSnap.data() as InventoryItem;
           const releaseAmt = Math.min(request.approvedQuantity, inv.reservedQuantity);
           tx.update(invRef, {
@@ -928,12 +1314,15 @@ export async function cancelShelterRequest(
           });
         }
 
-        if (request.taskId) {
-          tx.update(doc(db, 'volunteer_tasks', request.taskId), {
-            status: 'CANCELLED',
-            issueReason: 'Allocation cancelled prior to dispatch.',
-            updatedAt: serverTimestamp(),
-          });
+        if (tRef && tSnap && tSnap.exists()) {
+          const t = tSnap.data() as VolunteerTask;
+          if (!['IN_PROGRESS', 'DELIVERED', 'COMPLETED'].includes(t.status)) {
+            tx.update(tRef, {
+              status: 'CANCELLED',
+              issueReason: 'Allocation cancelled prior to dispatch.',
+              updatedAt: serverTimestamp(),
+            });
+          }
         }
         if (request.distributionId) {
           tx.update(doc(db, 'distributions', request.distributionId), {
@@ -942,8 +1331,6 @@ export async function cancelShelterRequest(
           });
         }
         tx.update(reqRef, { status: 'CANCELLED', updatedAt: serverTimestamp() });
-      } else {
-        throw new Error(`Cannot cancel request in ${request.status} status.`);
       }
 
       const log = buildLog(
@@ -961,15 +1348,74 @@ export async function cancelShelterRequest(
   }
 }
 
+export async function cancelDistribution(
+  admin: ActorIdentity,
+  distributionId: string,
+  reason = 'Cancelled prior to dispatch'
+): Promise<void> {
+  const distSnap = await getDoc(doc(db, 'distributions', distributionId));
+  if (!distSnap.exists()) throw new Error('Distribution not found.');
+  const dist = distSnap.data() as Distribution;
+  if (
+    !['AWAITING_VOLUNTEER_ASSIGNMENT', 'ALLOCATED', 'VOLUNTEER_ASSIGNED', 'ACCEPTED'].includes(
+      dist.status
+    )
+  ) {
+    throw new Error(
+      `Cannot cancel distribution in ${dist.status} status. Dispatched deliveries require discrepancy/return handling.`
+    );
+  }
+  await cancelShelterRequest(admin, dist.shelterRequestId);
+  if (reason.trim()) {
+    await updateDoc(doc(db, 'distributions', distributionId), {
+      confirmationNotes: `Cancelled: ${reason.trim()}`.slice(0, 390),
+      updatedAt: serverTimestamp(),
+    }).catch(() => undefined);
+  }
+}
+
 // ==================== VOLUNTEER TASK WORKFLOW ====================
 export async function claimTask(volunteer: ActorIdentity, taskId: string): Promise<void> {
+  // Enforce single active assignment and manual availability check
+  const volDoc = await getDoc(doc(db, 'users', volunteer.uid));
+  if (volDoc.exists()) {
+    const vData = volDoc.data() as UserProfile;
+    if (!vData.isActive || vData.manualUnavailable) {
+      throw new Error(
+        'Your volunteer account is currently marked Unavailable. Toggle availability in Profile before claiming tasks.'
+      );
+    }
+  }
+  const existingActive = await getActiveTaskForVolunteer(volunteer.uid, taskId);
+  if (existingActive) {
+    throw new Error(
+      `You already have an active ${existingActive.taskType.toLowerCase()} task (${existingActive.status}). Complete it before claiming another.`
+    );
+  }
+
   try {
     await runTransaction(db, async (tx) => {
+      // Phase 1: Read all required documents before any writes
       const taskRef = doc(db, 'volunteer_tasks', taskId);
       const taskSnap = await tx.get(taskRef);
       if (!taskSnap.exists()) throw new Error('Task not found.');
       const task = taskSnap.data() as VolunteerTask;
 
+      const donRef =
+        task.taskType === 'PICKUP' && task.donationId
+          ? doc(db, 'donations', task.donationId)
+          : null;
+      const reqRef =
+        task.taskType === 'DELIVERY' && task.shelterRequestId
+          ? doc(db, 'shelter_requests', task.shelterRequestId)
+          : null;
+
+      const [donSnap, reqSnap] = await Promise.all([
+        donRef ? tx.get(donRef) : Promise.resolve(null),
+        reqRef ? tx.get(reqRef) : Promise.resolve(null),
+      ]);
+
+      // Phase 2: Validate business rules
       if (task.status !== 'AVAILABLE') {
         throw new Error('This task has already been claimed or is no longer available.');
       }
@@ -977,16 +1423,25 @@ export async function claimTask(volunteer: ActorIdentity, taskId: string): Promi
       let pickupAddress = DEFAULT_WAREHOUSE_ADDRESS;
       let destinationAddress = DEFAULT_WAREHOUSE_ADDRESS;
       let contactPhone = 'Coordinator Desk';
+      let don: Donation | null = null;
+      let req: ShelterRequest | null = null;
 
-      if (task.taskType === 'PICKUP' && task.donationId) {
-        const donRef = doc(db, 'donations', task.donationId);
-        const donSnap = await tx.get(donRef);
-        if (!donSnap.exists()) throw new Error('Linked donation not found.');
-        const don = donSnap.data() as Donation;
+      if (donRef) {
+        if (!donSnap || !donSnap.exists()) throw new Error('Linked donation not found.');
+        don = donSnap.data() as Donation;
         pickupAddress = don.pickupAddress;
         contactPhone = don.contactPhone;
         destinationAddress = DEFAULT_WAREHOUSE_ADDRESS;
+      } else if (reqRef) {
+        if (!reqSnap || !reqSnap.exists()) throw new Error('Linked shelter request not found.');
+        req = reqSnap.data() as ShelterRequest;
+        pickupAddress = DEFAULT_WAREHOUSE_ADDRESS;
+        destinationAddress = req.deliveryAddress;
+        contactPhone = req.contactPhone || 'Shelter Intake';
+      }
 
+      // Phase 3: Perform all writes
+      if (donRef && don) {
         tx.update(donRef, {
           status: 'PICKUP_ASSIGNED',
           assignedVolunteerId: volunteer.uid,
@@ -1002,15 +1457,7 @@ export async function claimTask(volunteer: ActorIdentity, taskId: string): Promi
           don.donationId
         );
         tx.set(doc(db, 'notifications', ntf.notificationId), ntf.data);
-      } else if (task.taskType === 'DELIVERY' && task.shelterRequestId) {
-        const reqRef = doc(db, 'shelter_requests', task.shelterRequestId);
-        const reqSnap = await tx.get(reqRef);
-        if (!reqSnap.exists()) throw new Error('Linked shelter request not found.');
-        const req = reqSnap.data() as ShelterRequest;
-        pickupAddress = DEFAULT_WAREHOUSE_ADDRESS;
-        destinationAddress = req.deliveryAddress;
-        contactPhone = 'Shelter Intake';
-
+      } else if (reqRef && req) {
         tx.update(reqRef, {
           status: 'DELIVERY_ASSIGNED',
           assignedVolunteerId: volunteer.uid,
@@ -1022,6 +1469,8 @@ export async function claimTask(volunteer: ActorIdentity, taskId: string): Promi
           tx.update(doc(db, 'distributions', task.distributionId), {
             volunteerId: volunteer.uid,
             volunteerName: volunteer.fullName,
+            status: 'VOLUNTEER_ASSIGNED',
+            assignedAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
         }
@@ -1067,13 +1516,43 @@ export async function assignTask(
   volunteer: { uid: string; fullName: string },
   assignmentInstructions = ''
 ): Promise<void> {
+  const volDoc = await getDoc(doc(db, 'users', volunteer.uid));
+  if (volDoc.exists()) {
+    const vData = volDoc.data() as UserProfile;
+    if (!vData.isActive || vData.manualUnavailable) {
+      throw new Error(`${volunteer.fullName} is currently marked Unavailable.`);
+    }
+  }
+  const existingActive = await getActiveTaskForVolunteer(volunteer.uid, taskId);
+  if (existingActive) {
+    throw new Error(
+      `${volunteer.fullName} already has an active ${existingActive.taskType.toLowerCase()} task (${existingActive.status}). Choose an available volunteer.`
+    );
+  }
+
   try {
     await runTransaction(db, async (tx) => {
+      // Phase 1: Read all required documents before any writes
       const taskRef = doc(db, 'volunteer_tasks', taskId);
       const taskSnap = await tx.get(taskRef);
       if (!taskSnap.exists()) throw new Error('Task not found.');
       const task = taskSnap.data() as VolunteerTask;
 
+      const donRef =
+        task.taskType === 'PICKUP' && task.donationId
+          ? doc(db, 'donations', task.donationId)
+          : null;
+      const reqRef =
+        task.taskType === 'DELIVERY' && task.shelterRequestId
+          ? doc(db, 'shelter_requests', task.shelterRequestId)
+          : null;
+
+      const [donSnap, reqSnap] = await Promise.all([
+        donRef ? tx.get(donRef) : Promise.resolve(null),
+        reqRef ? tx.get(reqRef) : Promise.resolve(null),
+      ]);
+
+      // Phase 2: Validate business rules
       if (!['AVAILABLE', 'ASSIGNED', 'ACCEPTED'].includes(task.status)) {
         throw new Error(`Cannot assign or reassign a task in ${task.status} status.`);
       }
@@ -1081,44 +1560,60 @@ export async function assignTask(
       let pickupAddress = task.pickupAddress || DEFAULT_WAREHOUSE_ADDRESS;
       let destinationAddress = task.destinationAddress || DEFAULT_WAREHOUSE_ADDRESS;
       let contactPhone = task.contactPhone || 'Coordinator Desk';
+      const don = donSnap && donSnap.exists() ? (donSnap.data() as Donation) : null;
+      const req = reqSnap && reqSnap.exists() ? (reqSnap.data() as ShelterRequest) : null;
 
-      if (task.taskType === 'PICKUP' && task.donationId) {
-        const donRef = doc(db, 'donations', task.donationId);
-        const donSnap = await tx.get(donRef);
-        if (donSnap.exists()) {
-          const don = donSnap.data() as Donation;
-          pickupAddress = don.pickupAddress;
-          contactPhone = don.contactPhone;
-          destinationAddress = DEFAULT_WAREHOUSE_ADDRESS;
-          tx.update(donRef, {
-            status: 'PICKUP_ASSIGNED',
-            assignedVolunteerId: volunteer.uid,
-            assignedVolunteerName: volunteer.fullName,
+      if (don) {
+        pickupAddress = don.pickupAddress;
+        contactPhone = don.contactPhone;
+        destinationAddress = DEFAULT_WAREHOUSE_ADDRESS;
+      } else if (req) {
+        pickupAddress = DEFAULT_WAREHOUSE_ADDRESS;
+        destinationAddress = req.deliveryAddress;
+        contactPhone = req.contactPhone || 'Shelter Intake';
+      }
+
+      // Phase 3: Perform all writes
+      if (donRef && don) {
+        tx.update(donRef, {
+          status: 'PICKUP_ASSIGNED',
+          assignedVolunteerId: volunteer.uid,
+          assignedVolunteerName: volunteer.fullName,
+          updatedAt: serverTimestamp(),
+        });
+        const donorNtf = buildNotification(
+          don.donorId,
+          'Volunteer Assigned for Pickup',
+          `${volunteer.fullName} has been assigned to collect your donation.`,
+          'PICKUP_ASSIGNED',
+          don.donationId
+        );
+        tx.set(doc(db, 'notifications', donorNtf.notificationId), donorNtf.data);
+      } else if (reqRef && req) {
+        tx.update(reqRef, {
+          status: 'DELIVERY_ASSIGNED',
+          assignedVolunteerId: volunteer.uid,
+          assignedVolunteerName: volunteer.fullName,
+          updatedAt: serverTimestamp(),
+        });
+        if (task.distributionId) {
+          tx.update(doc(db, 'distributions', task.distributionId), {
+            volunteerId: volunteer.uid,
+            volunteerName: volunteer.fullName,
+            status: 'VOLUNTEER_ASSIGNED',
+            deliveryInstructions: assignmentInstructions.trim().slice(0, 300),
+            assignedAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
         }
-      } else if (task.taskType === 'DELIVERY' && task.shelterRequestId) {
-        const reqRef = doc(db, 'shelter_requests', task.shelterRequestId);
-        const reqSnap = await tx.get(reqRef);
-        if (reqSnap.exists()) {
-          const req = reqSnap.data() as ShelterRequest;
-          pickupAddress = DEFAULT_WAREHOUSE_ADDRESS;
-          destinationAddress = req.deliveryAddress;
-          contactPhone = req.contactPhone || 'Shelter Intake';
-          tx.update(reqRef, {
-            status: 'DELIVERY_ASSIGNED',
-            assignedVolunteerId: volunteer.uid,
-            assignedVolunteerName: volunteer.fullName,
-            updatedAt: serverTimestamp(),
-          });
-          if (task.distributionId) {
-            tx.update(doc(db, 'distributions', task.distributionId), {
-              volunteerId: volunteer.uid,
-              volunteerName: volunteer.fullName,
-              updatedAt: serverTimestamp(),
-            });
-          }
-        }
+        const shNtf = buildNotification(
+          req.shelterId,
+          'Delivery Volunteer Assigned',
+          `${volunteer.fullName} has been assigned to deliver your winter supplies.`,
+          'DELIVERY_ASSIGNED',
+          task.distributionId || req.requestId
+        );
+        tx.set(doc(db, 'notifications', shNtf.notificationId), shNtf.data);
       }
 
       tx.update(taskRef, {
@@ -1156,6 +1651,75 @@ export async function assignTask(
   }
 }
 
+export async function publishTaskToOpenPool(
+  admin: ActorIdentity,
+  taskId: string
+): Promise<void> {
+  try {
+    await runTransaction(db, async (tx) => {
+      const taskRef = doc(db, 'volunteer_tasks', taskId);
+      const taskSnap = await tx.get(taskRef);
+      if (!taskSnap.exists()) throw new Error('Task not found.');
+      const task = taskSnap.data() as VolunteerTask;
+
+      if (!['AVAILABLE', 'ASSIGNED', 'ACCEPTED', 'FAILED'].includes(task.status)) {
+        throw new Error(`Cannot publish a task in ${task.status} status.`);
+      }
+
+      // Reset private address fields for privacy while in open pool
+      tx.update(taskRef, {
+        volunteerId: '',
+        volunteerName: '',
+        pickupAddress: '',
+        destinationAddress: '',
+        contactPhone: '',
+        issueReason: '',
+        status: 'AVAILABLE',
+        updatedAt: serverTimestamp(),
+      });
+
+      if (task.taskType === 'PICKUP' && task.donationId) {
+        tx.update(doc(db, 'donations', task.donationId), {
+          status: 'APPROVED',
+          assignedVolunteerId: '',
+          assignedVolunteerName: '',
+          updatedAt: serverTimestamp(),
+        });
+      } else if (task.taskType === 'DELIVERY' && task.shelterRequestId) {
+        tx.update(doc(db, 'shelter_requests', task.shelterRequestId), {
+          status: 'APPROVED',
+          assignedVolunteerId: '',
+          assignedVolunteerName: '',
+          updatedAt: serverTimestamp(),
+        });
+        if (task.distributionId) {
+          tx.update(doc(db, 'distributions', task.distributionId), {
+            volunteerId: '',
+            volunteerName: '',
+            status: 'AWAITING_VOLUNTEER_ASSIGNMENT',
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      const log = buildLog(
+        admin,
+        'TASK_PUBLISHED',
+        'volunteer_task',
+        taskId,
+        `Published ${task.taskType.toLowerCase()} task ${taskId} for available volunteers to claim.`
+      );
+      tx.set(doc(db, 'activity_logs', log.logId), log.data);
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `volunteer_tasks/${taskId}`);
+  }
+}
+
+export async function reopenFailedTask(admin: ActorIdentity, taskId: string): Promise<void> {
+  await publishTaskToOpenPool(admin, taskId);
+}
+
 export async function acceptTask(volunteer: ActorIdentity, taskId: string): Promise<void> {
   try {
     await runTransaction(db, async (tx) => {
@@ -1175,6 +1739,23 @@ export async function acceptTask(volunteer: ActorIdentity, taskId: string): Prom
         status: 'ACCEPTED',
         updatedAt: serverTimestamp(),
       });
+
+      if (task.taskType === 'DELIVERY' && task.distributionId) {
+        tx.update(doc(db, 'distributions', task.distributionId), {
+          status: 'ACCEPTED',
+          acceptedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const log = buildLog(
+        volunteer,
+        'TASK_ACCEPTED',
+        'volunteer_task',
+        taskId,
+        `${volunteer.fullName} accepted ${task.taskType.toLowerCase()} task ${taskId}.`
+      );
+      tx.set(doc(db, 'activity_logs', log.logId), log.data);
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `volunteer_tasks/${taskId}`);
@@ -1184,11 +1765,31 @@ export async function acceptTask(volunteer: ActorIdentity, taskId: string): Prom
 export async function startTask(volunteer: ActorIdentity, taskId: string): Promise<void> {
   try {
     await runTransaction(db, async (tx) => {
+      // Phase 1: Read all required documents before any writes
       const taskRef = doc(db, 'volunteer_tasks', taskId);
       const taskSnap = await tx.get(taskRef);
       if (!taskSnap.exists()) throw new Error('Task not found.');
       const task = taskSnap.data() as VolunteerTask;
 
+      const isDelivery = task.taskType === 'DELIVERY';
+      const distId = task.distributionId;
+      const opKey = `DISP_${distId}`;
+      const txRef = doc(db, 'inventory_transactions', opKey);
+      const invRef = doc(db, 'inventory', task.itemType);
+      const reqRef =
+        isDelivery && task.shelterRequestId
+          ? doc(db, 'shelter_requests', task.shelterRequestId)
+          : null;
+
+      const [existingTx, invSnap, reqSnap] = isDelivery
+        ? await Promise.all([
+            tx.get(txRef),
+            tx.get(invRef),
+            reqRef ? tx.get(reqRef) : Promise.resolve(null),
+          ])
+        : [null, null, null];
+
+      // Phase 2: Validate business rules
       if (task.volunteerId !== volunteer.uid && volunteer.role !== 'ngo_admin') {
         throw new Error('You cannot start another volunteer’s task.');
       }
@@ -1196,26 +1797,21 @@ export async function startTask(volunteer: ActorIdentity, taskId: string): Promi
         throw new Error('Please accept the task before starting.');
       }
 
-      if (task.taskType === 'DELIVERY') {
-        // Atomic dispatch: move reserved stock from warehouse -> in_transit
-        const distId = task.distributionId;
-        const opKey = `DISP_${distId}`;
-        const txRef = doc(db, 'inventory_transactions', opKey);
-        const existingTx = await tx.get(txRef);
-        if (existingTx.exists()) {
+      let inv: InventoryItem | null = null;
+      const qty = task.assignedQuantity;
+      if (isDelivery) {
+        if (existingTx && existingTx.exists()) {
           throw new Error('Delivery has already been dispatched.');
         }
-
-        const invRef = doc(db, 'inventory', task.itemType);
-        const invSnap = await tx.get(invRef);
-        if (!invSnap.exists()) throw new Error('Inventory record missing.');
-        const inv = invSnap.data() as InventoryItem;
-
-        const qty = task.assignedQuantity;
+        if (!invSnap || !invSnap.exists()) throw new Error('Inventory record missing.');
+        inv = invSnap.data() as InventoryItem;
         if (inv.reservedQuantity < qty || inv.warehouseQuantity < qty) {
           throw new Error('Insufficient reserved stock to dispatch this delivery.');
         }
+      }
 
+      // Phase 3: Perform all writes
+      if (isDelivery && inv) {
         tx.update(invRef, {
           warehouseQuantity: inv.warehouseQuantity - qty,
           reservedQuantity: inv.reservedQuantity - qty,
@@ -1240,11 +1836,20 @@ export async function startTask(volunteer: ActorIdentity, taskId: string): Promi
           createdAt: serverTimestamp(),
         });
 
-        if (task.shelterRequestId) {
-          tx.update(doc(db, 'shelter_requests', task.shelterRequestId), {
+        if (reqRef && reqSnap && reqSnap.exists()) {
+          const req = reqSnap.data() as ShelterRequest;
+          tx.update(reqRef, {
             status: 'IN_TRANSIT',
             updatedAt: serverTimestamp(),
           });
+          const shNtf = buildNotification(
+            req.shelterId,
+            'Delivery In Transit',
+            `${volunteer.fullName} dispatched ${qty} ${task.itemType.toLowerCase()}(s) to your shelter.`,
+            'IN_TRANSIT',
+            distId || req.requestId
+          );
+          tx.set(doc(db, 'notifications', shNtf.notificationId), shNtf.data);
         }
         if (distId) {
           tx.update(doc(db, 'distributions', distId), {
@@ -1264,10 +1869,10 @@ export async function startTask(volunteer: ActorIdentity, taskId: string): Promi
 
       const log = buildLog(
         volunteer,
-        task.taskType === 'DELIVERY' ? 'DELIVERY_DISPATCHED' : 'PICKUP_STARTED',
+        isDelivery ? 'DELIVERY_DISPATCHED' : 'PICKUP_STARTED',
         'volunteer_task',
         taskId,
-        `${volunteer.fullName} started ${task.taskType.toLowerCase()} for ${task.assignedQuantity} ${task.itemType.toLowerCase()}(s).`
+        `${volunteer.fullName} started ${task.taskType.toLowerCase()} for ${qty} ${task.itemType.toLowerCase()}(s).`
       );
       tx.set(doc(db, 'activity_logs', log.logId), log.data);
     });
@@ -1290,11 +1895,16 @@ export async function confirmPickup(
 
   try {
     await runTransaction(db, async (tx) => {
+      // Phase 1: Read all required documents before any writes
       const taskRef = doc(db, 'volunteer_tasks', taskId);
       const taskSnap = await tx.get(taskRef);
       if (!taskSnap.exists()) throw new Error('Task not found.');
       const task = taskSnap.data() as VolunteerTask;
 
+      const donRef = task.donationId ? doc(db, 'donations', task.donationId) : null;
+      const donSnap = donRef ? await tx.get(donRef) : null;
+
+      // Phase 2: Validate business rules
       if (task.taskType !== 'PICKUP') throw new Error('Not a pickup task.');
       if (task.volunteerId !== volunteer.uid && volunteer.role !== 'ngo_admin') {
         throw new Error('Not assigned to this volunteer.');
@@ -1311,6 +1921,7 @@ export async function confirmPickup(
         throw new Error('Please provide a reason explaining the quantity difference.');
       }
 
+      // Phase 3: Perform all writes
       tx.update(taskRef, {
         actualQuantity: qty,
         collectionCondition: extra?.collectionCondition || '',
@@ -1320,26 +1931,22 @@ export async function confirmPickup(
         updatedAt: serverTimestamp(),
       });
 
-      if (task.donationId) {
-        const donRef = doc(db, 'donations', task.donationId);
-        const donSnap = await tx.get(donRef);
-        if (donSnap.exists()) {
-          const don = donSnap.data() as Donation;
-          tx.update(donRef, {
-            collectedQuantity: qty,
-            status: 'PICKED_UP',
-            updatedAt: serverTimestamp(),
-          });
+      if (donRef && donSnap && donSnap.exists()) {
+        const don = donSnap.data() as Donation;
+        tx.update(donRef, {
+          collectedQuantity: qty,
+          status: 'PICKED_UP',
+          updatedAt: serverTimestamp(),
+        });
 
-          const ntf = buildNotification(
-            don.donorId,
-            'Donation Picked Up',
-            `${volunteer.fullName} collected ${qty} ${task.itemType.toLowerCase()}(s). On the way to warehouse.`,
-            'DONATION_PICKED_UP',
-            don.donationId
-          );
-          tx.set(doc(db, 'notifications', ntf.notificationId), ntf.data);
-        }
+        const ntf = buildNotification(
+          don.donorId,
+          'Donation Picked Up',
+          `${volunteer.fullName} collected ${qty} ${task.itemType.toLowerCase()}(s). On the way to warehouse.`,
+          'DONATION_PICKED_UP',
+          don.donationId
+        );
+        tx.set(doc(db, 'notifications', ntf.notificationId), ntf.data);
       }
 
       const log = buildLog(
@@ -1366,12 +1973,26 @@ export async function confirmWarehouseHandover(
   if (qty <= 0) throw new Error('Accepted warehouse quantity must be greater than zero.');
 
   try {
+    let completedDonationId = '';
     await runTransaction(db, async (tx) => {
+      // Phase 1: Read all required documents before any writes
       const taskRef = doc(db, 'volunteer_tasks', taskId);
       const taskSnap = await tx.get(taskRef);
       if (!taskSnap.exists()) throw new Error('Task not found.');
       const task = taskSnap.data() as VolunteerTask;
 
+      const opKey = `DON_REC_${task.donationId}`;
+      const txRef = doc(db, 'inventory_transactions', opKey);
+      const invRef = doc(db, 'inventory', task.itemType);
+      const donRef = task.donationId ? doc(db, 'donations', task.donationId) : null;
+
+      const [existingTx, invSnap, donSnap] = await Promise.all([
+        tx.get(txRef),
+        tx.get(invRef),
+        donRef ? tx.get(donRef) : Promise.resolve(null),
+      ]);
+
+      // Phase 2: Validate business rules
       if (task.taskType !== 'PICKUP') throw new Error('Not a pickup task.');
       if (task.volunteerId !== volunteer.uid && volunteer.role !== 'ngo_admin') {
         throw new Error('Not assigned to this volunteer.');
@@ -1382,19 +2003,15 @@ export async function confirmWarehouseHandover(
       if (task.status !== 'PICKED_UP') {
         throw new Error('Confirm pickup first before completing warehouse handover.');
       }
-
-      const opKey = `DON_REC_${task.donationId}`;
-      const txRef = doc(db, 'inventory_transactions', opKey);
-      const existingTx = await tx.get(txRef);
       if (existingTx.exists()) {
         throw new Error('Inventory already updated for this donation.');
       }
-
-      const invRef = doc(db, 'inventory', task.itemType);
-      const invSnap = await tx.get(invRef);
       if (!invSnap.exists()) throw new Error('Inventory item missing.');
       const inv = invSnap.data() as InventoryItem;
 
+      completedDonationId = task.donationId || '';
+
+      // Phase 3: Perform all writes
       tx.update(invRef, {
         warehouseQuantity: inv.warehouseQuantity + qty,
         updatedAt: serverTimestamp(),
@@ -1421,31 +2038,28 @@ export async function confirmWarehouseHandover(
         actualQuantity: qty,
         handoverNotes: handoverNotes.trim().slice(0, 300),
         status: 'COMPLETED',
+        transportCompletedAt: serverTimestamp(),
         completedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
 
-      if (task.donationId) {
-        const donRef = doc(db, 'donations', task.donationId);
-        const donSnap = await tx.get(donRef);
-        if (donSnap.exists()) {
-          const don = donSnap.data() as Donation;
-          tx.update(donRef, {
-            collectedQuantity: qty,
-            status: 'COLLECTED',
-            collectedAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+      if (donRef && donSnap && donSnap.exists()) {
+        const don = donSnap.data() as Donation;
+        tx.update(donRef, {
+          collectedQuantity: qty,
+          status: 'COLLECTED',
+          collectedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
 
-          const ntf = buildNotification(
-            don.donorId,
-            'Received at Warehouse',
-            `Your ${qty} ${task.itemType.toLowerCase()}(s) arrived at the Blanket Run warehouse and are now available for shelters.`,
-            'DONATION_COLLECTED',
-            don.donationId
-          );
-          tx.set(doc(db, 'notifications', ntf.notificationId), ntf.data);
-        }
+        const ntf = buildNotification(
+          don.donorId,
+          'Received at Warehouse',
+          `Your ${qty} ${task.itemType.toLowerCase()}(s) arrived at the Blanket Run warehouse and are now available for shelters.`,
+          'DONATION_COLLECTED',
+          don.donationId
+        );
+        tx.set(doc(db, 'notifications', ntf.notificationId), ntf.data);
       }
 
       const log = buildLog(
@@ -1457,7 +2071,13 @@ export async function confirmWarehouseHandover(
       );
       tx.set(doc(db, 'activity_logs', log.logId), log.data);
     });
+    // External side effects run strictly outside the transaction callback
     await refreshPlatformStats();
+    if (completedDonationId) {
+      await generateCertificateForDonation(completedDonationId).catch((certErr) => {
+        console.warn('Automatic certificate issuance deferred for retry:', certErr);
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `volunteer_tasks/${taskId}`);
   }
@@ -1471,11 +2091,18 @@ export async function markDelivered(
 ): Promise<void> {
   try {
     await runTransaction(db, async (tx) => {
+      // Phase 1: Read all required documents before any writes
       const taskRef = doc(db, 'volunteer_tasks', taskId);
       const taskSnap = await tx.get(taskRef);
       if (!taskSnap.exists()) throw new Error('Task not found.');
       const task = taskSnap.data() as VolunteerTask;
 
+      const reqRef = task.shelterRequestId
+        ? doc(db, 'shelter_requests', task.shelterRequestId)
+        : null;
+      const reqSnap = reqRef ? await tx.get(reqRef) : null;
+
+      // Phase 2: Validate business rules
       if (task.taskType !== 'DELIVERY') throw new Error('Not a delivery task.');
       if (task.volunteerId !== volunteer.uid && volunteer.role !== 'ngo_admin') {
         throw new Error('Not assigned to this volunteer.');
@@ -1493,18 +2120,22 @@ export async function markDelivered(
         throw new Error('Please explain why delivered quantity differs from assigned quantity.');
       }
 
+      // Phase 3: Perform all writes
       tx.update(taskRef, {
         status: 'DELIVERED',
         actualQuantity: deliveredQty,
         receiverName: (extra?.receiverName || '').trim().slice(0, 100),
         deliveryNotes: deliveryNotes.trim().slice(0, 300),
         quantityDiffReason: (extra?.quantityDiffReason || '').trim().slice(0, 300),
+        transportCompletedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
 
       if (task.distributionId) {
         tx.update(doc(db, 'distributions', task.distributionId), {
           status: 'AWAITING_CONFIRMATION',
+          volunteerDeliveredQuantity: deliveredQty,
+          receiverName: (extra?.receiverName || '').trim().slice(0, 100),
           deliveryNotes: `${deliveryNotes.trim()}${
             extra?.quantityDiffReason?.trim() ? ` · Note: ${extra.quantityDiffReason.trim()}` : ''
           }`.slice(0, 390),
@@ -1513,25 +2144,21 @@ export async function markDelivered(
         });
       }
 
-      if (task.shelterRequestId) {
-        const reqRef = doc(db, 'shelter_requests', task.shelterRequestId);
-        const reqSnap = await tx.get(reqRef);
-        if (reqSnap.exists()) {
-          const req = reqSnap.data() as ShelterRequest;
-          tx.update(reqRef, {
-            status: 'AWAITING_CONFIRMATION',
-            updatedAt: serverTimestamp(),
-          });
+      if (reqRef && reqSnap && reqSnap.exists()) {
+        const req = reqSnap.data() as ShelterRequest;
+        tx.update(reqRef, {
+          status: 'AWAITING_CONFIRMATION',
+          updatedAt: serverTimestamp(),
+        });
 
-          const ntf = buildNotification(
-            req.shelterId,
-            'Delivery Arrived — Please Confirm',
-            `${volunteer.fullName} marked ${deliveredQty} ${task.itemType.toLowerCase()}(s) as delivered. Confirm actual received quantity.`,
-            'AWAITING_CONFIRMATION',
-            task.distributionId || req.requestId
-          );
-          tx.set(doc(db, 'notifications', ntf.notificationId), ntf.data);
-        }
+        const ntf = buildNotification(
+          req.shelterId,
+          'Delivery Arrived — Please Confirm',
+          `${volunteer.fullName} marked ${deliveredQty} ${task.itemType.toLowerCase()}(s) as delivered. Confirm actual received quantity.`,
+          'AWAITING_CONFIRMATION',
+          task.distributionId || req.requestId
+        );
+        tx.set(doc(db, 'notifications', ntf.notificationId), ntf.data);
       }
 
       const log = buildLog(
@@ -1539,7 +2166,7 @@ export async function markDelivered(
         'DELIVERY_DROPPED',
         'volunteer_task',
         taskId,
-        `Marked ${deliveredQty} ${task.itemType.toLowerCase()}(s) delivered to ${task.counterpartyName}.`
+        `Marked ${deliveredQty} ${task.itemType.toLowerCase()}(s) delivered to ${task.counterpartyName}. Volunteer now available.`
       );
       tx.set(doc(db, 'activity_logs', log.logId), log.data);
     });
@@ -1576,6 +2203,15 @@ export async function reportTaskIssue(
         updatedAt: serverTimestamp(),
       });
 
+      const ntf = buildNotification(
+        ADMIN_NOTIFICATION_TARGET,
+        `Task Issue Reported (${task.taskType})`,
+        `${volunteer.fullName} reported "${issueCategory}": ${reason.trim()}`,
+        'TASK_FAILED',
+        taskId
+      );
+      tx.set(doc(db, 'notifications', ntf.notificationId), ntf.data);
+
       const log = buildLog(
         volunteer,
         'TASK_FAILED',
@@ -1610,6 +2246,15 @@ export async function cancelTask(
         issueReason: reason.trim().slice(0, 290),
         updatedAt: serverTimestamp(),
       });
+
+      const log = buildLog(
+        admin,
+        'TASK_CANCELLED',
+        'volunteer_task',
+        taskId,
+        `Cancelled task ${taskId}: ${reason.trim()}`
+      );
+      tx.set(doc(db, 'activity_logs', log.logId), log.data);
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `volunteer_tasks/${taskId}`);
@@ -1718,6 +2363,24 @@ export async function confirmDistributionReceipt(
           completedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        const adminNtf = buildNotification(
+          ADMIN_NOTIFICATION_TARGET,
+          'Distribution Completed',
+          `${dist.shelterName} confirmed receipt of all ${qty} ${dist.itemType.toLowerCase()}(s).`,
+          'DISTRIBUTION_COMPLETED',
+          distributionId
+        );
+        tx.set(doc(db, 'notifications', adminNtf.notificationId), adminNtf.data);
+      } else {
+        const missing = dist.dispatchedQuantity - qty;
+        const adminNtf = buildNotification(
+          ADMIN_NOTIFICATION_TARGET,
+          'Delivery Discrepancy Flagged',
+          `${dist.shelterName} received ${qty}/${dist.dispatchedQuantity} (${missing} missing). Review and resolve in Distributions.`,
+          'DISCREPANCY',
+          distributionId
+        );
+        tx.set(doc(db, 'notifications', adminNtf.notificationId), adminNtf.data);
       }
 
       const log = buildLog(
@@ -1856,5 +2519,93 @@ export async function resolveDiscrepancy(
     await refreshPlatformStats();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `distributions/${distributionId}`);
+  }
+}
+
+// ==================== ADMIN REGISTRATION APPROVALS ====================
+export async function approveAdminRequest(
+  admin: ActorIdentity,
+  requestId: string,
+  reviewNote = 'Approved by authorized administrator'
+): Promise<void> {
+  try {
+    await runTransaction(db, async (tx) => {
+      const reqRef = doc(db, 'admin_requests', requestId);
+      const reqSnap = await tx.get(reqRef);
+      if (!reqSnap.exists()) throw new Error('Admin registration request not found.');
+      const req = reqSnap.data() as AdminRegistrationRequest;
+      if (req.status !== 'PENDING') {
+        throw new Error(`Request is already ${req.status}.`);
+      }
+
+      const userRef = doc(db, 'users', req.uid);
+      tx.set(userRef, {
+        uid: req.uid,
+        fullName: req.fullName,
+        email: req.email,
+        phone: req.phone,
+        role: 'ngo_admin',
+        shelterName: '',
+        shelterAddress: '',
+        organizationName: req.organizationName,
+        organizationAddress: req.organizationAddress,
+        city: req.city,
+        isActive: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.update(reqRef, {
+        status: 'APPROVED',
+        reviewNote: reviewNote.trim().slice(0, 290),
+        updatedAt: serverTimestamp(),
+      });
+
+      const log = buildLog(
+        admin,
+        'ADMIN_REQUEST_APPROVED',
+        'admin_request',
+        requestId,
+        `Approved NGO Admin access request for ${req.fullName} (${req.email}).`
+      );
+      tx.set(doc(db, 'activity_logs', log.logId), log.data);
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `admin_requests/${requestId}`);
+  }
+}
+
+export async function rejectAdminRequest(
+  admin: ActorIdentity,
+  requestId: string,
+  reviewNote = 'Declined by administrator'
+): Promise<void> {
+  try {
+    await runTransaction(db, async (tx) => {
+      const reqRef = doc(db, 'admin_requests', requestId);
+      const reqSnap = await tx.get(reqRef);
+      if (!reqSnap.exists()) throw new Error('Admin registration request not found.');
+      const req = reqSnap.data() as AdminRegistrationRequest;
+      if (req.status !== 'PENDING') {
+        throw new Error(`Request is already ${req.status}.`);
+      }
+
+      tx.update(reqRef, {
+        status: 'REJECTED',
+        reviewNote: reviewNote.trim().slice(0, 290),
+        updatedAt: serverTimestamp(),
+      });
+
+      const log = buildLog(
+        admin,
+        'ADMIN_REQUEST_REJECTED',
+        'admin_request',
+        requestId,
+        `Rejected NGO Admin access request for ${req.fullName} (${req.email}).`
+      );
+      tx.set(doc(db, 'activity_logs', log.logId), log.data);
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `admin_requests/${requestId}`);
   }
 }

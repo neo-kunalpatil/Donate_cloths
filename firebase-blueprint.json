@@ -113,6 +113,7 @@
         "assignedVolunteerId": { "type": "string", "maxLength": 128 },
         "assignedVolunteerName": { "type": "string", "maxLength": 100 },
         "taskId": { "type": "string", "maxLength": 128 },
+        "certificateId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -259,7 +260,17 @@
         "lostQuantity": { "type": "integer" },
         "status": {
           "type": "string",
-          "enum": ["ALLOCATED", "IN_TRANSIT", "AWAITING_CONFIRMATION", "DISCREPANCY", "COMPLETED", "CANCELLED"]
+          "enum": [
+            "AWAITING_VOLUNTEER_ASSIGNMENT",
+            "VOLUNTEER_ASSIGNED",
+            "ACCEPTED",
+            "ALLOCATED",
+            "IN_TRANSIT",
+            "AWAITING_CONFIRMATION",
+            "DISCREPANCY",
+            "COMPLETED",
+            "CANCELLED"
+          ]
         },
         "deliveryNotes": { "type": "string", "maxLength": 400 },
         "confirmationNotes": { "type": "string", "maxLength": 400 },
@@ -328,6 +339,60 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["totalDonations", "availableStock", "distributedItems", "completedDeliveries", "updatedAt"]
+    },
+    "AdminRegistrationRequest": {
+      "title": "AdminRegistrationRequest",
+      "description": "Pending approval-based NGO Admin registration request keyed by Auth UID.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "organizationName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "organizationAddress": { "type": "string", "maxLength": 240 },
+        "city": { "type": "string", "maxLength": 100 },
+        "invitationCodeHint": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "reviewNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "uid", "fullName", "organizationName", "email", "phone", "organizationAddress", "city", "status", "createdAt", "updatedAt"]
+    },
+    "Certificate": {
+      "title": "Certificate",
+      "description": "Immutable appreciation certificate snapshot issued once per completed donation.",
+      "type": "object",
+      "properties": {
+        "certificateId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "donorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "donationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "donorName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "itemType": { "type": "string", "enum": ["BLANKET", "JACKET"] },
+        "donationCategory": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "actualQuantity": { "type": "integer" },
+        "organizationName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "issuedDate": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "status": { "type": "string", "enum": ["ISSUED"] },
+        "templateVersion": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "certificateId",
+        "donorId",
+        "donationId",
+        "donorName",
+        "itemType",
+        "donationCategory",
+        "actualQuantity",
+        "organizationName",
+        "issuedDate",
+        "status",
+        "templateVersion",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -370,6 +435,14 @@
     "/platform_stats/{statId}": {
       "schema": { "$ref": "#/entities/PlatformStats" },
       "description": "Non-PII aggregate impact summary for public landing page."
+    },
+    "/admin_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/AdminRegistrationRequest" },
+      "description": "Approval-based NGO Admin registration requests keyed by Auth UID."
+    },
+    "/certificates/{certificateId}": {
+      "schema": { "$ref": "#/entities/Certificate" },
+      "description": "Immutable donor appreciation certificate snapshots keyed by UUID v4."
     }
   }
 }

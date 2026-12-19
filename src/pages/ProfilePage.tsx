@@ -14,6 +14,7 @@ export function ProfilePage() {
   const [city, setCity] = useState(profile?.city || '');
   const [stateName, setStateName] = useState(profile?.state || '');
   const [pinCode, setPinCode] = useState(profile?.pinCode || '');
+  const [manualUnavailable, setManualUnavailable] = useState(Boolean(profile?.manualUnavailable));
   const [saving, setSaving] = useState(false);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -42,6 +43,7 @@ export function ProfilePage() {
         pinCode,
         organizationName,
         contactPerson,
+        ...(profile?.role === 'volunteer' ? { manualUnavailable } : {}),
       });
       toast.success('Profile updated.');
     } catch (err) {
@@ -128,6 +130,28 @@ export function ProfilePage() {
               onChange={(e) => setOrganizationName(e.target.value)}
               className="mt-1 w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 text-sm font-medium text-[#0F172A] focus:border-[#1D5BF5] focus:outline-none"
             />
+          </div>
+        )}
+
+        {profile?.role === 'volunteer' && (
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+            <div>
+              <p className="text-xs font-extrabold text-[#0F172A]">Volunteer Availability</p>
+              <p className="mt-0.5 text-xs font-medium text-[#64748B]">
+                Mark yourself Unavailable when you cannot accept new pickup or delivery assignments.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setManualUnavailable((prev) => !prev)}
+              className={`shrink-0 rounded-xl px-4 py-2 text-xs font-extrabold transition-colors ${
+                manualUnavailable
+                  ? 'border border-[#CBD5E1] bg-white text-[#475569] hover:bg-[#F1F5F9]'
+                  : 'bg-[#16A34A] text-white hover:bg-[#15803D]'
+              }`}
+            >
+              {manualUnavailable ? 'Unavailable' : 'Available'}
+            </button>
           </div>
         )}
 

@@ -41,12 +41,21 @@ export type RequestStatus =
   | 'CANCELLED';
 
 export type DistributionStatus =
+  | 'AWAITING_VOLUNTEER_ASSIGNMENT'
+  | 'VOLUNTEER_ASSIGNED'
+  | 'ACCEPTED'
   | 'ALLOCATED'
   | 'IN_TRANSIT'
   | 'AWAITING_CONFIRMATION'
   | 'DISCREPANCY'
   | 'COMPLETED'
   | 'CANCELLED';
+
+export type VolunteerAvailabilityStatus =
+  | 'Available'
+  | 'Assigned'
+  | 'Busy'
+  | 'Unavailable';
 
 export type InventoryTransactionType =
   | 'DONATION_RECEIVED'
@@ -66,9 +75,11 @@ export interface UserProfile {
   shelterName: string;
   shelterAddress: string;
   isActive: boolean;
+  manualUnavailable?: boolean;
   // Role-specific optional profile metadata
   donorCategory?: string;
   organizationName?: string;
+  organizationAddress?: string;
   city?: string;
   state?: string;
   pinCode?: string;
@@ -79,6 +90,31 @@ export interface UserProfile {
   contactPerson?: string;
   beneficiaryCount?: number;
   additionalInfo?: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export interface VolunteerSummary {
+  profile: UserProfile;
+  status: VolunteerAvailabilityStatus;
+  activeTaskId: string;
+  activeTaskType: TaskType | '';
+  completedTaskCount: number;
+  serviceArea: string;
+}
+
+export interface AdminRegistrationRequest {
+  requestId: string;
+  uid: string;
+  fullName: string;
+  organizationName: string;
+  email: string;
+  phone: string;
+  organizationAddress: string;
+  city: string;
+  invitationCodeHint: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewNote: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }
@@ -141,6 +177,7 @@ export interface Donation {
   assignedVolunteerId: string;
   assignedVolunteerName: string;
   taskId: string;
+  certificateId?: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
   collectedAt?: Timestamp | null;
@@ -208,6 +245,7 @@ export interface VolunteerTask {
   quantityDiffReason?: string;
   assignedAt?: Timestamp | null;
   startedAt?: Timestamp | null;
+  transportCompletedAt?: Timestamp | null;
   completedAt?: Timestamp | null;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
@@ -224,15 +262,20 @@ export interface Distribution {
   itemType: ItemType;
   allocatedQuantity: number;
   dispatchedQuantity: number;
+  volunteerDeliveredQuantity?: number;
   receivedQuantity: number;
   returnedQuantity: number;
   lostQuantity: number;
   status: DistributionStatus;
+  deliveryAddress?: string;
+  deliveryInstructions?: string;
   deliveryNotes: string;
   confirmationNotes: string;
   receiverName?: string;
   receivedCondition?: string;
   discrepancyReason?: string;
+  assignedAt?: Timestamp | null;
+  acceptedAt?: Timestamp | null;
   dispatchedAt?: Timestamp | null;
   deliveredAt?: Timestamp | null;
   confirmedAt?: Timestamp | null;
@@ -272,6 +315,21 @@ export interface PlatformStats {
   jacketsDonated?: number;
   sheltersSupported?: number;
   updatedAt: Timestamp | null;
+}
+
+export interface CertificateRecord {
+  certificateId: string;
+  donorId: string;
+  donationId: string;
+  donorName: string;
+  itemType: ItemType;
+  donationCategory: string;
+  actualQuantity: number;
+  organizationName: string;
+  issuedDate: string;
+  status: 'ISSUED';
+  templateVersion: string;
+  createdAt: Timestamp | null;
 }
 
 export interface ActorIdentity {
